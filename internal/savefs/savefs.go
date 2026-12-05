@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/bulgadev/transaver/internal/manifest"
 )
@@ -36,6 +37,49 @@ const (
 // layout has no such area (for example, a game without a device save).
 type Dir struct {
 	Areas map[string]string // area name -> absolute folder path
+	// Cache, if set, skips re-hashing files whose size and modification
+	// time have not changed. The agent hashes every save every few seconds,
+	// so this matters.
+	Cache *HashCache
+}
+
+// HashCache remembers file hashes by path, size and modification time.
+type HashCache struct {
+	mu sync.Mutex
+	m  map[string]cachedHash
+}
+
+type cachedHash struct {
+	size  int64
+	mtime int64
+	sum   string
+}
+
+// NewHashCache returns an empty cache.
+func NewHashCache() *HashCache { return &HashCache{m: map[string]cachedHash{}} }
+
+func (c *HashCache) hash(p string) (string, int64, error) {
+	if c == nil {
+		return hashFile(p)
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return "", 0, err
+	}
+	c.mu.Lock()
+	h, ok := c.m[p]
+	c.mu.Unlock()
+	if ok && h.size == st.Size() && h.mtime == st.ModTime().UnixNano() {
+		return h.sum, h.size, nil
+	}
+	sum, n, err := hashFile(p)
+	if err != nil {
+		return "", 0, err
+	}
+	c.mu.Lock()
+	c.m[p] = cachedHash{size: n, mtime: st.ModTime().UnixNano(), sum: sum}
+	c.mu.Unlock()
+	return sum, n, nil
 }
 
 // Manifest hashes every file in every area.
@@ -66,7 +110,7 @@ func (d Dir) Manifest() (manifest.Manifest, error) {
 			if err != nil {
 				return err
 			}
-			sum, size, err := hashFile(p)
+			sum, size, err := d.Cache.hash(p)
 			if err != nil {
 				return err
 			}
@@ -116,6 +160,13 @@ func (d Dir) Replace(m manifest.Manifest, fetch Fetcher) error {
 	for area, root := range d.Areas {
 		if root == "" {
 			continue
+		}
+		if len(byArea[area]) == 0 {
+			// Don't create a folder the emulator never made: some read an
+			// empty save folder as "this game has a save of this kind".
+			if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 		}
 		dir := root + newSuffix
 		if err := os.RemoveAll(dir); err != nil {

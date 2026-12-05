@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -188,6 +189,13 @@ func (c *Client) Sync(ctx context.Context, req protocol.SyncRequest) (protocol.S
 func (c *Client) Commit(ctx context.Context, req protocol.SyncRequest) (protocol.CommitResponse, error) {
 	var out protocol.CommitResponse
 	err := c.call(ctx, http.MethodPost, "/api/v1/commit", req, &out)
+	return out, err
+}
+
+// Lines lists the games with a save for the profile's player.
+func (c *Client) Lines(ctx context.Context, profile string) (protocol.LinesResponse, error) {
+	var out protocol.LinesResponse
+	err := c.call(ctx, http.MethodGet, "/api/v1/lines?profile="+url.QueryEscape(profile), nil, &out)
 	return out, err
 }
 

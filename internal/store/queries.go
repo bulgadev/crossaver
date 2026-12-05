@@ -176,3 +176,14 @@ func (s *Store) SetPinned(ctx context.Context, snapshotID int64, pinned bool, no
 	}
 	return nil
 }
+
+// LinesForProfile lists the lines of the player a profile is bound to.
+func (s *Store) LinesForProfile(ctx context.Context, profileID int64) ([]Line, error) {
+	rows, err := s.db.QueryContext(ctx, lineSelect+`
+		WHERE l.player_id = (SELECT player_id FROM profiles WHERE id = ?) AND l.head_id IS NOT NULL
+		ORDER BY l.game_id`, profileID)
+	if err != nil {
+		return nil, err
+	}
+	return s.scanLines(ctx, rows)
+}

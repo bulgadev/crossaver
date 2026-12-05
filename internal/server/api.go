@@ -39,6 +39,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/sync", a.device(a.sync))
 	mux.Handle("POST /api/v1/commit", a.device(a.commit))
 	mux.Handle("POST /api/v1/ack", a.device(a.ack))
+	mux.Handle("GET /api/v1/lines", a.device(a.lines))
 	mux.Handle("HEAD /api/v1/blobs/{hash}", a.device(a.blobHead))
 	mux.Handle("GET /api/v1/blobs/{hash}", a.device(a.blobGet))
 	mux.Handle("PUT /api/v1/blobs/{hash}", a.device(a.blobPut))
@@ -268,6 +269,26 @@ func (a *API) ack(w http.ResponseWriter, r *http.Request, dev store.Device) {
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+func (a *API) lines(w http.ResponseWriter, r *http.Request, dev store.Device) {
+	prof, err := a.Store.UpsertProfile(r.Context(), dev.ID, r.URL.Query().Get("profile"), "")
+	if err != nil {
+		a.fail(w, r, http.StatusBadRequest, protocol.ErrBadRequest, err.Error())
+		return
+	}
+	lines, err := a.Store.LinesForProfile(r.Context(), prof.ID)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	resp := protocol.LinesResponse{Lines: []protocol.LineInfo{}}
+	for _, l := range lines {
+		resp.Lines = append(resp.Lines, protocol.LineInfo{
+			Game: l.GameID, Title: l.GameTitle, Head: wireSnapshot(l.Head, false),
+		})
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (a *API) blobHead(w http.ResponseWriter, r *http.Request, _ store.Device) {

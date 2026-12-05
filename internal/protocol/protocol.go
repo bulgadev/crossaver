@@ -127,6 +127,20 @@ type AckRequest struct {
 	ContentHash string `json:"content_hash"`
 }
 
+// LinesResponse answers GET /api/v1/lines?profile=<id>: the games that
+// already have a save for the profile's player, so a device can pull games
+// it has never synced. An unbound profile gets an empty list.
+type LinesResponse struct {
+	Lines []LineInfo `json:"lines"`
+}
+
+// LineInfo is one game with a save on the server.
+type LineInfo struct {
+	Game  string    `json:"game"`
+	Title string    `json:"title,omitempty"`
+	Head  *Snapshot `json:"head,omitempty"`
+}
+
 // Error codes, in Error.Code.
 const (
 	ErrBadRequest   = "bad_request"
