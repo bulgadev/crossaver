@@ -159,8 +159,6 @@ Each step ships on its own and leaves the tree working.
 
 ## Open questions
 
-- License (see the comparison in the conversation, summarised in the
-  README once chosen).
 - Visual direction for the panel.
 - Login methods beyond email and passkeys (Discord? Google?).
 - Hosted domain and name. The product name must avoid Nintendo

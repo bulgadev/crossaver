@@ -113,4 +113,11 @@ panel. The console code is C++17, built with devkitPro in Docker.
 
 ## License
 
-Not chosen yet.
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+
+The Wii U plugin links three LGPL-3.0 libraries statically:
+WiiUPluginSystem, libmocha and libnotifications. Their terms still apply
+to the built `.wps`. Because this repository has the plugin's full source
+and build files, anyone can rebuild it against modified versions of those
+libraries, which is what the LGPL requires. libnx (ISC), wut (zlib) and
+htmx (0BSD) are permissive.
