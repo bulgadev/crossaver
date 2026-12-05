@@ -17,6 +17,18 @@ go build -o transaver-server ./cmd/transaver-server
 | `-data` | `TRANSAVER_DATA` | `data` |
 | `-debug` | `TRANSAVER_DEBUG` | off (logs every request when on) |
 
+Or with Docker, using the `Dockerfile` at the root of the repository:
+
+```sh
+docker build -t transaver-server .
+docker run -d --name transaver -p 8420:8420 -v transaver-data:/data transaver-server
+docker logs transaver
+```
+
+The image runs as the distroless `nonroot` user (uid 65532). A named
+volume gets the right ownership automatically. If you bind-mount a host
+folder instead, make it writable by uid 65532.
+
 On first start it prints the admin token once. That token logs you into
 the panel. If you lose it, stop the server and run
 `transaver-server reset-admin-token -data ...`.
