@@ -1,0 +1,19 @@
+# build output
+/bin/
+/dist/
+*.nro
+*.nacp
+*.elf
+*.wps
+console/**/build/
+
+# local server data
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# editors
+.idea/
+.vscode/
+*.swp

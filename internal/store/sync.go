@@ -1,0 +1,496 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/bulgadev/transaver/internal/manifest"
+	"github.com/bulgadev/transaver/internal/syncrule"
+)
+
+// ErrUnbound means the profile is not linked to a player yet, so the server
+// does not know whose save this is. Nothing is stored or sent.
+var ErrUnbound = errors.New("store: profile is not bound to a player")
+
+// ErrRetry means the line changed between planning and committing in a way
+// that needs a fresh plan. Nothing was stored.
+var ErrRetry = errors.New("store: line changed, plan again")
+
+// Snapshot is one stored version of a save.
+type Snapshot struct {
+	ID            int64
+	LineID        int64
+	ContentHash   string
+	TotalSize     int64
+	FileCount     int
+	ParentID      *int64
+	MergeParentID *int64
+	ProfileID     *int64
+	GameVersion   string
+	Pinned        bool
+	Note          string
+	CreatedAt     time.Time
+
+	// Filled in by queries that need it.
+	Manifest     manifest.Manifest
+	ProfileLabel string
+	DeviceName   string
+}
+
+func (s *Snapshot) rule() *syncrule.Snapshot {
+	if s == nil {
+		return nil
+	}
+	return &syncrule.Snapshot{ID: s.ID, ContentHash: s.ContentHash}
+}
+
+// SyncRequest is what a device reports for one game on one profile.
+type SyncRequest struct {
+	ProfileID   int64
+	GameID      string
+	GameTitle   string
+	Local       manifest.Manifest
+	GameVersion string
+}
+
+// Plan is the server's answer to a SyncRequest.
+type Plan struct {
+	Action syncrule.Action
+	LineID int64
+	// Head is set for Pull, with its manifest.
+	Head *Snapshot
+}
+
+// ValidateGameID checks "<platform>:<id>" with a known platform and an id
+// of hex digits (and '-' for Wii U's high-low split).
+func ValidateGameID(id string) error {
+	platform, title, ok := strings.Cut(id, ":")
+	if !ok || title == "" || len(title) > 64 {
+		return fmt.Errorf("store: bad game id %q", id)
+	}
+	switch platform {
+	case "switch", "wiiu":
+	default:
+		return fmt.Errorf("store: unknown platform %q", platform)
+	}
+	for _, c := range title {
+		if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c == '-') {
+			return fmt.Errorf("store: bad game id %q (use uppercase hex)", id)
+		}
+	}
+	return nil
+}
+
+// state is the rule's input, loaded inside a transaction.
+type state struct {
+	lineID     int64
+	head       *Snapshot
+	base       *Snapshot
+	conflictID int64 // 0 = none open
+}
+
+func (st state) input(local string) syncrule.Input {
+	return syncrule.Input{
+		Local:      local,
+		Base:       st.base.rule(),
+		Head:       st.head.rule(),
+		InConflict: st.conflictID != 0,
+	}
+}
+
+// PlanSync decides what the device should do. The only writes it makes are
+// bookkeeping: creating the line on first contact, and recording that a
+// device already holds the head.
+func (s *Store) PlanSync(ctx context.Context, req SyncRequest) (Plan, error) {
+	if err := ValidateGameID(req.GameID); err != nil {
+		return Plan{}, err
+	}
+	var plan Plan
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		st, err := s.loadState(ctx, tx, req.ProfileID, req.GameID, req.GameTitle)
+		if err != nil {
+			return err
+		}
+		plan.LineID = st.lineID
+		plan.Action = syncrule.Decide(st.input(req.Local.Hash()))
+
+		switch plan.Action {
+		case syncrule.None:
+			if !req.Local.Empty() {
+				return s.settle(ctx, tx, req.ProfileID, st)
+			}
+		case syncrule.Pull:
+			head, err := s.snapshot(ctx, tx, st.head.ID, true)
+			if err != nil {
+				return err
+			}
+			plan.Head = &head
+		}
+		return nil
+	})
+	return plan, err
+}
+
+// CommitResult says what a commit did.
+type CommitResult struct {
+	Action   syncrule.Action // Push, Conflict or None
+	Snapshot *Snapshot       // the stored snapshot, for Push and Conflict
+}
+
+// Commit stores the device's save after its blobs were uploaded. The rule
+// runs again here, inside the transaction, so a push that lost a race
+// with another device becomes a conflict instead of overwriting the head.
+// The caller must check that every blob in req.Local exists first.
+func (s *Store) Commit(ctx context.Context, req SyncRequest) (CommitResult, error) {
+	if err := ValidateGameID(req.GameID); err != nil {
+		return CommitResult{}, err
+	}
+	if req.Local.Empty() {
+		return CommitResult{}, errors.New("store: cannot commit an empty save")
+	}
+	var res CommitResult
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		st, err := s.loadState(ctx, tx, req.ProfileID, req.GameID, req.GameTitle)
+		if err != nil {
+			return err
+		}
+		res.Action = syncrule.Decide(st.input(req.Local.Hash()))
+
+		switch res.Action {
+		case syncrule.None:
+			return s.settle(ctx, tx, req.ProfileID, st)
+
+		case syncrule.Push:
+			var parent *int64
+			if st.head != nil {
+				parent = &st.head.ID
+			}
+			snap, err := s.insertSnapshot(ctx, tx, st.lineID, req, parent, nil)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE lines SET head_id = ? WHERE id = ?", snap.ID, st.lineID); err != nil {
+				return err
+			}
+			res.Snapshot = &snap
+			return s.setBase(ctx, tx, req.ProfileID, st.lineID, snap.ID)
+
+		case syncrule.Conflict:
+			var parent *int64
+			if st.base != nil {
+				parent = &st.base.ID
+			}
+			snap, err := s.insertSnapshot(ctx, tx, st.lineID, req, parent, nil)
+			if err != nil {
+				return err
+			}
+			if st.conflictID != 0 {
+				_, err = tx.ExecContext(ctx, "UPDATE conflicts SET branch_id = ? WHERE id = ?", snap.ID, st.conflictID)
+			} else {
+				_, err = tx.ExecContext(ctx, `
+					INSERT INTO conflicts (line_id, profile_id, branch_id, opened_at)
+					VALUES (?, ?, ?, ?)`, st.lineID, req.ProfileID, snap.ID, s.unix())
+			}
+			if err != nil {
+				return err
+			}
+			res.Snapshot = &snap
+			return s.setBase(ctx, tx, req.ProfileID, st.lineID, snap.ID)
+
+		default: // Pull, Wait: the device's picture is out of date.
+			return ErrRetry
+		}
+	})
+	return res, err
+}
+
+// Ack records that a profile now holds snapshotID, after a pull. localHash
+// is the content hash of what the device wrote; it must match the snapshot,
+// so a half-written restore never counts as synced.
+func (s *Store) Ack(ctx context.Context, profileID, lineID, snapshotID int64, localHash string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := s.lineForProfile(ctx, tx, profileID, lineID); err != nil {
+			return err
+		}
+		var hash string
+		err := tx.QueryRowContext(ctx,
+			"SELECT content_hash FROM snapshots WHERE id = ? AND line_id = ?", snapshotID, lineID).Scan(&hash)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if hash != localHash {
+			return fmt.Errorf("store: device content %s does not match snapshot %d", localHash, snapshotID)
+		}
+		return s.setBase(ctx, tx, profileID, lineID, snapshotID)
+	})
+}
+
+// ResolveConflict ends a conflict by making a new head with the content of
+// either the current head or the conflict's branch. Both stay in history:
+// the new snapshot has the head as parent and the branch as merge parent,
+// which also makes every device on either side see the new head as a
+// descendant of what it holds.
+func (s *Store) ResolveConflict(ctx context.Context, conflictID int64, keepBranch bool) (Snapshot, error) {
+	var out Snapshot
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var lineID, branchID int64
+		var headID sql.NullInt64
+		err := tx.QueryRowContext(ctx, `
+			SELECT c.line_id, c.branch_id, l.head_id
+			FROM conflicts c JOIN lines l ON l.id = c.line_id
+			WHERE c.id = ? AND c.resolved_at IS NULL`, conflictID,
+		).Scan(&lineID, &branchID, &headID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !headID.Valid {
+			return errors.New("store: conflict on a line without a head")
+		}
+
+		keep := headID.Int64
+		resolution := "kept_head"
+		if keepBranch {
+			keep, resolution = branchID, "kept_branch"
+		}
+		src, err := s.snapshot(ctx, tx, keep, true)
+		if err != nil {
+			return err
+		}
+		out, err = s.insertSnapshot(ctx, tx, lineID, SyncRequest{Local: src.Manifest, GameVersion: src.GameVersion},
+			&headID.Int64, &branchID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE lines SET head_id = ? WHERE id = ?", out.ID, lineID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `
+			UPDATE conflicts SET resolved_at = ?, resolution = ?, result_id = ? WHERE id = ?`,
+			s.unix(), resolution, out.ID, conflictID)
+		return err
+	})
+	return out, err
+}
+
+// Restore makes an older snapshot the head again, as a new snapshot on top
+// of the current head. History is never rewritten.
+func (s *Store) Restore(ctx context.Context, snapshotID int64) (Snapshot, error) {
+	var out Snapshot
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		src, err := s.snapshot(ctx, tx, snapshotID, true)
+		if err != nil {
+			return err
+		}
+		var headID sql.NullInt64
+		if err := tx.QueryRowContext(ctx, "SELECT head_id FROM lines WHERE id = ?", src.LineID).Scan(&headID); err != nil {
+			return err
+		}
+		if headID.Valid && headID.Int64 == src.ID {
+			out = src
+			return nil
+		}
+		out, err = s.insertSnapshot(ctx, tx, src.LineID, SyncRequest{Local: src.Manifest, GameVersion: src.GameVersion},
+			nullInt(headID), nil)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE lines SET head_id = ? WHERE id = ?", out.ID, src.LineID)
+		return err
+	})
+	return out, err
+}
+
+// loadState finds (or creates) the line for this profile and game and reads
+// everything the rule needs.
+func (s *Store) loadState(ctx context.Context, tx *sql.Tx, profileID int64, gameID, title string) (state, error) {
+	var st state
+	var playerID sql.NullInt64
+	err := tx.QueryRowContext(ctx, "SELECT player_id FROM profiles WHERE id = ?", profileID).Scan(&playerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return st, ErrNotFound
+	}
+	if err != nil {
+		return st, err
+	}
+	if !playerID.Valid {
+		return st, ErrUnbound
+	}
+
+	if len(title) > 200 {
+		title = title[:200]
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO games (id, title) VALUES (?, ?)
+		ON CONFLICT (id) DO UPDATE SET title = excluded.title
+		WHERE games.title = '' AND excluded.title != ''`, gameID, title); err != nil {
+		return st, err
+	}
+
+	var headID sql.NullInt64
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO lines (player_id, game_id) VALUES (?, ?)
+		ON CONFLICT (player_id, game_id) DO UPDATE SET player_id = player_id
+		RETURNING id, head_id`, playerID.Int64, gameID,
+	).Scan(&st.lineID, &headID)
+	if err != nil {
+		return st, err
+	}
+
+	if headID.Valid {
+		h, err := s.snapshot(ctx, tx, headID.Int64, false)
+		if err != nil {
+			return st, err
+		}
+		st.head = &h
+	}
+
+	var baseID sql.NullInt64
+	err = tx.QueryRowContext(ctx,
+		"SELECT snapshot_id FROM bases WHERE profile_id = ? AND line_id = ?", profileID, st.lineID).Scan(&baseID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return st, err
+	}
+	if baseID.Valid {
+		b, err := s.snapshot(ctx, tx, baseID.Int64, false)
+		if err != nil {
+			return st, err
+		}
+		st.base = &b
+	}
+
+	err = tx.QueryRowContext(ctx, `
+		SELECT id FROM conflicts WHERE line_id = ? AND profile_id = ? AND resolved_at IS NULL`,
+		st.lineID, profileID).Scan(&st.conflictID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return st, err
+	}
+	return st, nil
+}
+
+// settle records that the profile holds the head, and closes its conflict
+// if it has one: the device got to the head's content on its own.
+func (s *Store) settle(ctx context.Context, tx *sql.Tx, profileID int64, st state) error {
+	if err := s.setBase(ctx, tx, profileID, st.lineID, st.head.ID); err != nil {
+		return err
+	}
+	if st.conflictID != 0 {
+		_, err := tx.ExecContext(ctx, `
+			UPDATE conflicts SET resolved_at = ?, resolution = 'converged', result_id = ? WHERE id = ?`,
+			s.unix(), st.head.ID, st.conflictID)
+		return err
+	}
+	return nil
+}
+
+func (s *Store) setBase(ctx context.Context, tx *sql.Tx, profileID, lineID, snapshotID int64) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO bases (profile_id, line_id, snapshot_id, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (profile_id, line_id) DO UPDATE SET
+			snapshot_id = excluded.snapshot_id, updated_at = excluded.updated_at`,
+		profileID, lineID, snapshotID, s.unix())
+	return err
+}
+
+// lineForProfile checks that the profile's player owns the line.
+func (s *Store) lineForProfile(ctx context.Context, tx *sql.Tx, profileID, lineID int64) (int64, error) {
+	var playerID int64
+	err := tx.QueryRowContext(ctx, `
+		SELECT l.player_id FROM lines l JOIN profiles p ON p.player_id = l.player_id
+		WHERE l.id = ? AND p.id = ?`, lineID, profileID).Scan(&playerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return playerID, err
+}
+
+func (s *Store) insertSnapshot(ctx context.Context, tx *sql.Tx, lineID int64, req SyncRequest, parent, mergeParent *int64) (Snapshot, error) {
+	var profile *int64
+	if req.ProfileID != 0 {
+		profile = &req.ProfileID
+	}
+	if len(req.GameVersion) > 64 {
+		req.GameVersion = req.GameVersion[:64]
+	}
+	snap := Snapshot{
+		LineID:        lineID,
+		ContentHash:   req.Local.Hash(),
+		TotalSize:     req.Local.TotalSize(),
+		FileCount:     len(req.Local.Entries()),
+		ParentID:      parent,
+		MergeParentID: mergeParent,
+		ProfileID:     profile,
+		GameVersion:   req.GameVersion,
+		CreatedAt:     time.Unix(s.unix(), 0),
+		Manifest:      req.Local,
+	}
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO snapshots (line_id, content_hash, manifest, total_size, file_count,
+			parent_id, merge_parent_id, profile_id, game_version, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		lineID, snap.ContentHash, req.Local.Canonical(), snap.TotalSize, snap.FileCount,
+		parent, mergeParent, profile, snap.GameVersion, snap.CreatedAt.Unix())
+	if err != nil {
+		return Snapshot{}, err
+	}
+	snap.ID, _ = res.LastInsertId()
+	return snap, nil
+}
+
+type queryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+const snapshotColumns = `
+	s.id, s.line_id, s.content_hash, s.total_size, s.file_count, s.parent_id,
+	s.merge_parent_id, s.profile_id, s.game_version, s.pinned, s.note, s.created_at,
+	COALESCE(p.label, ''), COALESCE(d.name, '')`
+
+const snapshotJoins = `
+	FROM snapshots s
+	LEFT JOIN profiles p ON p.id = s.profile_id
+	LEFT JOIN devices d ON d.id = p.device_id`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanSnapshot(r scanner) (Snapshot, error) {
+	var sn Snapshot
+	var parent, merge, profile sql.NullInt64
+	var created int64
+	err := r.Scan(&sn.ID, &sn.LineID, &sn.ContentHash, &sn.TotalSize, &sn.FileCount, &parent,
+		&merge, &profile, &sn.GameVersion, &sn.Pinned, &sn.Note, &created,
+		&sn.ProfileLabel, &sn.DeviceName)
+	sn.ParentID, sn.MergeParentID, sn.ProfileID = nullInt(parent), nullInt(merge), nullInt(profile)
+	sn.CreatedAt = time.Unix(created, 0)
+	return sn, err
+}
+
+func (s *Store) snapshot(ctx context.Context, q queryer, id int64, withManifest bool) (Snapshot, error) {
+	sn, err := scanSnapshot(q.QueryRowContext(ctx, "SELECT "+snapshotColumns+snapshotJoins+" WHERE s.id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Snapshot{}, ErrNotFound
+	}
+	if err != nil || !withManifest {
+		return sn, err
+	}
+	var canonical []byte
+	if err := q.QueryRowContext(ctx, "SELECT manifest FROM snapshots WHERE id = ?", id).Scan(&canonical); err != nil {
+		return Snapshot{}, err
+	}
+	sn.Manifest, err = manifest.Parse(canonical)
+	return sn, err
+}
+
+// Snapshot loads one snapshot with its manifest.
+func (s *Store) Snapshot(ctx context.Context, id int64) (Snapshot, error) {
+	return s.snapshot(ctx, s.db, id, true)
+}
