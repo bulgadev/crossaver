@@ -1,21 +1,21 @@
 # Architecture
 
-Status: proposal (2026-12-05). This follows decision 1 (option C) in
-[approach-options.md](approach-options.md). Nothing here is built yet.
-Names, endpoints and layouts can still change.
+How the pieces fit. Each piece has its own page with the details. The
+original proposal, and the decision to write our own server rather than
+build on an existing one, are in [approach-options.md](approach-options.md).
 
 ## Pieces
 
 ```
-   Switch                    Wii U                     PC / phone
+   Switch                    Wii U                     PC
  ┌──────────────┐        ┌──────────────┐        ┌───────────────────┐
  │ app (.nro)   │        │ Aroma plugin │        │ agent (Go)        │
- │ sysmodule    │        │  (.wps)      │        │  Eden, Ryujinx,   │
- │  (later)     │        │              │        │  Cemu             │
- └──────┬───────┘        └──────┬───────┘        ├───────────────────┤
-        │  console core (C++)   │                │ Android app (later)│
-        └───────────┬───────────┘                └─────────┬─────────┘
-                    │        HTTPS + JSON, blobs by hash   │
+ │              │        │  (.wps)      │        │  Eden, Ryujinx,   │
+ │              │        │              │        │  Cemu             │
+ └──────┬───────┘        └──────┬───────┘        └─────────┬─────────┘
+        │  console core (C++)   │                          │
+        └───────────┬───────────┘                          │
+                    │      HTTP + JSON, blobs by hash      │
                     └──────────────────┬───────────────────┘
                               ┌────────▼────────┐
                               │ server (Go)     │
@@ -24,219 +24,132 @@ Names, endpoints and layouts can still change.
                               └─────────────────┘
 ```
 
-| Piece | Language | Job |
-|---|---|---|
-| `server` | Go, templ, htmx, SQLite | Stores snapshots, decides sync actions, pairs devices, serves the web panel |
-| `agent` | Go | Runs on PCs. Finds emulator saves, watches for play sessions, syncs |
-| `console/core` | C++17 | The sync engine shared by the Switch and Wii U clients. Builds and is tested on a PC |
-| `console/switch` | C++, libnx | Reads and writes native saves through `fs`. App first, sysmodule later |
-| `console/wiiu` | C++, wut, WUPS | Plugin that syncs on game start and exit |
-| `android` | Kotlin | Later. Eden and Cemu through the system file picker (SAF) |
+| Piece | Where | Status | Page |
+|---|---|---|---|
+| Server and panel | `cmd/transaver-server`, `internal/server`, `internal/store` | working | [server.md](server.md) |
+| PC agent | `cmd/transaver`, `internal/agent` | working, tested on synthetic installs | [pc-agent.md](pc-agent.md), [emulators.md](emulators.md) |
+| Console core | `console/core` | working, tested natively against the server | [console-core.md](console-core.md) |
+| Switch app | `console/switch` | in progress | [switch-app.md](switch-app.md) |
+| Wii U plugin | `console/wiiu` | in progress, untested on hardware | [wiiu-plugin.md](wiiu-plugin.md) |
 
-The server is deliberately boring. The difficult parts are on the
-clients: native save access, knowing when a game starts and stops, and
-writing a save back without ever losing one.
+The server is deliberately boring. The hard parts are on the clients:
+native save access, knowing when a game is running, and writing a save
+back without ever losing one.
 
 ## Concepts
 
-**Game.** A platform plus the platform's own title ID:
-`switch:0100F2C0115B6000`, `wiiu:00050000-101C9500`. Names and art are
-display metadata, never keys.
+**Game.** A platform plus the platform's own title id:
+`switch:0100F2C0115B6000`, `wiiu:00050000-101C9500`. Names are display
+metadata, never keys.
 
-**Player.** A person, defined on the server. Devices know players only
-through bindings.
+**Player.** A person, defined on the server.
 
-**Binding.** "On this device, local profile X is player P." A Switch
-account UID, an Eden UID, a Ryujinx UID, a Wii U persistent ID
-(`80000001`) or a Cemu account. Bindings are set in the web panel when a
-device first reports its profiles. A save from an unbound profile is
-never uploaded or written.
+**Profile.** A user on a device: a Switch account, an Eden user, a Wii U
+account. Each device reports its profiles, and in the panel each one is
+bound to a player. A profile that isn't bound syncs nothing.
 
-**Line.** One save history: (player, game). A snapshot on a line holds
-both parts of the game's save:
+**Line.** One save history, for one player and one game. Every snapshot
+on a line has two areas:
 
 ```
-account/   the player's own save   (Switch account save, Wii U user/<pid>/)
-device/    shared by the console   (Switch device save, Wii U user/common/)
+account/   the player's own save   (Switch account save, Wii U user/<id>/)
+device/    shared on the console   (Switch device save, Wii U user/common/)
 ```
 
-Each client maps its local folders onto these two names. Converting
-between a console and an emulator is this mapping and nothing more.
+Each client maps its folders onto these two names. Moving a save between
+a console and an emulator is that mapping and nothing else: the files
+themselves are byte-identical.
 
-**Snapshot.** An immutable manifest: sorted entries of (path, size,
-SHA-256), plus parent snapshot, device, game version and server
-timestamp. Its ID is the SHA-256 of the canonical manifest, so the same
-content always has the same ID.
+**Snapshot.** A stored version: a manifest of (path, size, SHA-256),
+plus a parent, an optional merge parent, the profile that made it, and
+the time. Snapshots are never changed or deleted.
 
-**Blob.** File content, stored once by its SHA-256 and compressed with
-zstd on disk.
+**Blob.** File content, stored once by SHA-256 however many snapshots
+use it.
 
-**Head.** The current snapshot of a line. **Base**: for each (device,
-line), the snapshot the device last synced. The server keeps track of
-bases, so a device with lost local state can recover.
+**Head and base.** The head is a line's current snapshot. A base is, for
+one profile, the snapshot it last synced. Both are on the server.
 
-## Sync decision
+## Syncing
 
-This is the core rule of the project. The full reasoning is in
-[research/sync-model.md](research/sync-model.md).
+Every client runs the same loop for each save:
 
-A client sends: line, its base, and the manifest of what is on disk now.
-The server answers with one action:
+1. Scan the save and compute its manifest and content hash.
+2. `POST /sync`. The server runs the [sync rule](sync-rule.md) on
+   (local, base, head, in-conflict) and answers `none`, `push`, `pull`,
+   `conflict` or `wait`.
+3. **Push or conflict:** upload the blobs the server lacks, then
+   `POST /commit`. The server runs the rule again inside the write
+   transaction, so a push that lost a race is stored as a conflict branch
+   instead of overwriting the head.
+4. **Pull:** download and verify every file, write them all-or-nothing,
+   read the save back, and `POST /ack` with the hash actually on disk.
 
-| Condition | Action |
-|---|---|
-| local == head | `none` |
-| local == base, base != head | `pull` head |
-| local != base, base == head | `push`: list the blobs the server is missing |
-| local != base, base != head | `conflict`: the server stores the local snapshot as a branch and head stays |
-| no base, no head | `push` (first upload) |
-| no base, head exists, no local save | `pull` |
-| no base, head exists, local differs | `conflict` (a device joining with its own progress) |
+Conflicts are resolved by a person in the panel, never by a client. The
+chosen side becomes a new head with both sides as parents, so every
+device moves on with an ordinary pull.
 
-Rows are checked in order. The first row covers devices that already
-hold the head through some other route.
+The wire format is in [protocol.md](protocol.md), and what protects what
+is in [security.md](security.md).
 
-"local" means the canonical hash of the local manifest, after ignore
-rules. A conflict is never resolved by a client on its own. The web panel
-shows both branches ("Switch, 2h ago, 41:12 played" vs "Eden on phone,
-10 min ago") and the user picks one, which becomes the new head with
-both as parents. Nothing is deleted.
+## Two engines, one behaviour
 
-The push is two-phase: upload missing blobs, then
-`POST snapshot {parent: base}`. The server accepts it only if `parent`
-is still head at that moment (compare-and-swap in one SQLite transaction).
-Otherwise it stores the snapshot as a branch and answers `409` with the
-new head, so two devices pushing at once can't overwrite each other.
+The sync loop exists twice: in Go (`internal/syncer`, used by the agent)
+and in C++ (`console/core`, used by the consoles). The consoles can't run
+Go, and the PC agent gains nothing from C++. To keep the two from
+drifting apart:
 
-## Restore on a device
+- Both compute the canonical manifest and check the same test vector.
+- `test/coreinterop` runs the C++ engine and the Go engine as two devices
+  against a real server, and compares the files on disk after every step.
 
-Same order on every client:
+## Writing a save safely
 
-1. If the local save differs from base, push it first (or keep a local
-   copy if offline). Nothing gets overwritten that the server hasn't
-   stored.
-2. Download blobs and check their hashes.
-3. Write into a staging area, then commit:
-   - Switch native: write inside the mounted save filesystem, then
-     `fsFsCommit`. Commit is all-or-nothing.
-   - Emulators: write to a sibling temp folder, then rename. Only when
-     the emulator is not running, because Ryujinx keeps the save open.
-   - Wii U: temp folder, then rename. The recovery step on next boot is
-     still open (see [research/wiiu.md](research/wiiu.md)).
-4. Record the new base locally and on the server.
+Every client writes a pulled save the same way: stage it in full, verify
+it, then commit in one step that can't be left half done.
 
-## Protocol (v1 draft)
-
-HTTPS with JSON bodies. Devices authenticate with a bearer token.
-
-| Method and path | Purpose |
-|---|---|
-| `POST /api/v1/pair` | Device starts pairing and gets a short code |
-| `POST /api/v1/pair/poll` | Device polls until the user approves the code in the panel, then gets its token |
-| `PUT /api/v1/devices/self/profiles` | Report local profiles, so the panel can bind them |
-| `POST /api/v1/sync` | `{game, profile, base, manifest, game_version}` → an action |
-| `HEAD`/`PUT`/`GET /api/v1/blobs/{sha256}` | Blob transfer. The server re-hashes on PUT |
-| `POST /api/v1/snapshots` | Commit a push: `{line, parent, manifest, meta}`. Returns `201` or `409` |
-| `POST /api/v1/lines/{id}/ack` | "I now hold snapshot X", which updates the base |
-
-Pairing follows the shape of the OAuth device flow (RFC 8628): the
-console shows a code, the user types it in the panel, and no password is
-ever typed on a controller.
-
-The console side never parses more JSON than it needs. Responses are
-small and flat, and blob bodies are raw bytes, so the Switch and Wii U
-clients get by with a minimal JSON reader and streaming HTTP.
-
-## Server
-
-- One binary, `transaver-server`. Config from flags and environment.
-  A Docker image too.
-- SQLite in WAL mode (an on-disk log that lets readers and the writer
-  work at the same time), through a pure-Go driver, so the binary
-  cross-compiles with no C toolchain.
-- Blobs under `data/blobs/ab/cd/<sha256>.zst`. A storage interface leaves
-  room for S3 later, but v1 is local disk.
-- Web panel with templ and htmx: lines per game, the history of each line
-  drawn as a graph, conflict resolution, device pairing, profile
-  bindings, pinning and pruning snapshots.
-- Later: `/dav/` WebDAV endpoint for JKSV uploads. A JKSV ZIP is
-  unpacked into a snapshot on the line bound to that device.
-
-## PC agent
-
-- `transaver` binary, runs as a user service. One config file listing
-  emulator roots, with auto-detection of the default paths for each OS.
-- Layout code per emulator, written by us:
-  - **Eden and the other yuzu forks.** Legacy and newer layouts,
-    including the UID byte-order difference.
-  - **Ryujinx.** Parse the `imkvdb.arc` save index to find a game's
-    folder. Read only `0/`. To restore a save for a game Ryujinx has never
-    run, add an index entry and raise `lastPublishedId`. This is the
-    riskiest layout and comes after Eden.
-  - **Cemu.** `mlc01/usr/save/...` and `account.dat`.
-- Knowing when to sync: watch the save folders and the emulator process.
-  Push after the emulator exits, or once a save has gone quiet for N
-  seconds while it runs. Pull only while the emulator is closed.
-- Each layout is tested against fixture folders taken from real
-  installs. sigil can optionally run on the same fixtures as a second
-  opinion.
-
-## Console core
-
-C++17 with no exceptions or RTTI on console builds. It has these parts,
-each behind an interface so the whole engine runs and is tested on a
-PC:
-
-| Part | Console implementation | Test implementation |
+| Client | Staging | Commit |
 |---|---|---|
-| Save access (list, read, write, commit) | libnx `fs`, Wii U FS through libmocha | a temp directory |
-| HTTP | curl + mbedTLS | an in-process fake server, plus the real Go server in integration tests |
-| SHA-256 | libnx hardware SHA on Switch, mbedTLS on Wii U | mbedTLS |
-| State (token, bases, queue) | a small file on SD | a temp directory |
-| Clock and log | platform | fake |
+| PC agent, Wii U | `<folder>.transaver-new`, per area | rename swap through `<folder>.transaver-old`, repaired on next scan if interrupted |
+| Switch | writes inside the mounted save filesystem | `fsFsCommit`, which is journaled |
 
-The engine is the same state machine everywhere: scan → manifest →
-`/sync` → push, pull or record a conflict → ack. Running it against the
-real Go server in CI is how we test the console clients without a
-console.
+Emulators are only touched while closed. On consoles, a save is only
+touched while its game isn't running.
 
 ## Repository layout
 
 ```
-cmd/transaver-server/     server main
-cmd/transaver/            PC agent and CLI
-internal/protocol/        wire types, shared by server and agent
-internal/manifest/        canonical manifest, hashing, ignore rules
-internal/server/...       HTTP handlers, store, sync decision, web panel
-internal/agent/...        emulator layouts, watchers
-console/core/             C++ sync engine, with native CMake tests
-console/switch/           libnx app (later sysmodule)
-console/wiiu/             WUPS plugin
+cmd/transaver-server/    server
+cmd/transaver/           PC agent
+internal/protocol/       wire types
+internal/manifest/       canonical manifest and path rules
+internal/syncrule/       the sync rule
+internal/store/          SQLite: accounts, lines, snapshots, conflicts
+internal/blobstore/      content-addressed files
+internal/server/         HTTP API and web panel
+internal/client/         Go client for the API
+internal/savefs/         folder-backed saves with staged replace
+internal/syncer/         the Go sync engine
+internal/agent/          emulator layouts and the agent loop
+console/core/            the C++ sync engine, with native tests and tsv-core
+console/switch/          libnx homebrew app
+console/wiiu/            Aroma (WUPS) plugin
+test/coreinterop/        C++ and Go engines against one server
 docs/
 ```
 
 One Go module at the root. The console code builds with devkitPro in
-Docker, so contributors don't need a local toolchain.
-
-## What we borrow
-
-| Thing | How |
-|---|---|
-| libnx, wut, WUPS, libmocha, curl, mbedTLS, zstd, SQLite, templ, htmx | linked or vendored, the normal way |
-| switchbrew, sigil docs, Eden and Ryujinx source | knowledge, cited where used |
-| sigil | optional test oracle on fixtures, not linked |
-| JKSV WebDAV format, RomM | compatibility at the edges, later |
-
-Everything else is ours.
+Docker, so contributors don't need the toolchains installed.
 
 ## Open questions
 
-- Hardware checks 1–4 in [approach-options.md](approach-options.md#hardware-checks-before-committing).
-- Ignore rules: which files a game rewrites without progress. Start with
-  none and add them per game, with a test for each.
-- Encryption at rest, or end to end. The server sees saves in the clear
-  in v1. End-to-end encryption would break server-side dedup between
-  players, which doesn't matter much, and would make JKSV import
+- **Ignore rules.** Some games rewrite a file without any progress, such
+  as a timestamp or a play counter. Each such write would show up as a
+  change. Start with none, and add them per game with a test each.
+- **Encryption.** The server sees saves in the clear. End-to-end
+  encryption would cost server-side dedup and make a JKSV import
   impossible. Revisit after v1.
-- Multi-user servers. v1 has one owner with several players. Accounts
-  for separate households are out of scope.
+- **HTTPS on consoles.** It needs mbedTLS on both consoles, or the Wii U's
+  system SSL. Until then, keep the server on the home network or a VPN.
+- **Ryujinx index writes**, so a game can be pulled into Ryujinx before
+  it has ever run there.

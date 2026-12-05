@@ -178,7 +178,11 @@ func (d Dir) Replace(m manifest.Manifest, fetch Fetcher) error {
 		staged[area] = dir
 		for _, e := range byArea[area] {
 			rel := strings.TrimPrefix(e.Path, area+"/")
-			if err := writeFile(filepath.Join(dir, filepath.FromSlash(rel)), e, fetch); err != nil {
+			dst, err := join(dir, rel)
+			if err != nil {
+				return err
+			}
+			if err := writeFile(dst, e, fetch); err != nil {
 				return err
 			}
 		}
@@ -202,7 +206,19 @@ func (d Dir) resolve(p string) (string, error) {
 	if root == "" {
 		return "", fmt.Errorf("savefs: no %s area", area)
 	}
-	return filepath.Join(root, filepath.FromSlash(path.Clean(rel))), nil
+	return join(root, rel)
+}
+
+// join puts a validated relative path under root. ValidatePath already
+// rules out "..", so the check can't fail today; it stays as a second lock
+// in case the rules ever loosen.
+func join(root, rel string) (string, error) {
+	full := filepath.Join(root, filepath.FromSlash(path.Clean(rel)))
+	r, err := filepath.Rel(root, full)
+	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("savefs: %s escapes %s", rel, root)
+	}
+	return full, nil
 }
 
 func writeFile(dst string, e manifest.Entry, fetch Fetcher) error {
