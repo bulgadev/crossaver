@@ -1,0 +1,308 @@
+package server
+
+import (
+	"fmt"
+	"github.com/bulgadev/transaver/internal/store"
+)
+
+templ page(title string, nav string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ title } · transaver</title>
+			<link rel="stylesheet" href="/static/style.css"/>
+			<script src="/static/htmx.min.js" defer></script>
+		</head>
+		<body hx-boost="true">
+			<header class="top">
+				<a class="brand" href="/">transaver</a>
+				if nav != "" {
+					<nav>
+						<a href="/" class={ templ.KV("on", nav == "saves") }>Saves</a>
+						<a href="/devices" class={ templ.KV("on", nav == "devices") }>Devices</a>
+						<form method="post" action="/logout"><button class="link">Log out</button></form>
+					</nav>
+				}
+			</header>
+			<main>
+				{ children... }
+			</main>
+		</body>
+	</html>
+}
+
+templ loginPage(failed bool) {
+	@page("Log in", "") {
+		<section class="card narrow">
+			<h1>Log in</h1>
+			<p class="muted">Use the admin token the server printed on first start. Run <code>transaver-server reset-admin-token</code> to make a new one.</p>
+			<form method="post" action="/login" hx-boost="false">
+				<input type="password" name="token" placeholder="Admin token" autofocus required/>
+				if failed {
+					<p class="error">That token is not right.</p>
+				}
+				<button>Log in</button>
+			</form>
+		</section>
+	}
+}
+
+templ dashboardPage(lines []store.Line, conflicts []store.Conflict) {
+	@page("Saves", "saves") {
+		@pairingsBox(nil)
+		if len(conflicts) > 0 {
+			<section class="card warn">
+				<h2>{ plural(len(conflicts), "conflict", "conflicts") } waiting for you</h2>
+				<p class="muted">Two devices played from the same point. Nothing was overwritten; pick which save continues.</p>
+				<ul class="plain">
+					for _, c := range conflicts {
+						<li><a href={ templ.SafeURL(fmt.Sprintf("/lines/%d", c.LineID)) }>{ c.DeviceName } · { c.ProfileLabel }</a> <span class="muted">{ ago(c.OpenedAt) }</span></li>
+					}
+				</ul>
+			</section>
+		}
+		<section class="card">
+			<h2>Saves</h2>
+			if len(lines) == 0 {
+				<p class="muted">Nothing synced yet. Pair a device, bind its profile to a player on the Devices page, and its saves show up here.</p>
+			} else {
+				<table class="lines">
+					<thead><tr><th>Game</th><th>Player</th><th>Latest</th><th>From</th><th class="num">Versions</th></tr></thead>
+					<tbody>
+						for _, l := range lines {
+							<tr>
+								<td>
+									<a href={ templ.SafeURL(fmt.Sprintf("/lines/%d", l.ID)) }>{ l.DisplayTitle() }</a>
+									if l.OpenConflicts > 0 {
+										<span class="badge warn">conflict</span>
+									}
+									if l.GameTitle != "" {
+										<div class="muted mono small">{ l.GameID }</div>
+									}
+								</td>
+								<td>{ l.PlayerName }</td>
+								<td>
+									if l.Head != nil {
+										{ ago(l.Head.CreatedAt) }
+									}
+								</td>
+								<td>
+									if l.Head != nil {
+										{ source(*l.Head) }
+									}
+								</td>
+								<td class="num">{ fmt.Sprint(l.Snapshots) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		</section>
+	}
+}
+
+// pairingsBox polls itself, so a code typed on a console shows up without a
+// reload.
+templ pairingsBox(pending []store.Pairing) {
+	<section class="card" id="pairings" hx-get="/pairings" hx-trigger="load, every 3s" hx-swap="outerHTML">
+		<h2>Pair a device</h2>
+		<form method="post" action="/pairings/approve" class="row" hx-boost="false">
+			<input name="code" placeholder="Code shown on the device, e.g. K7QM-3XRA" autocomplete="off" required/>
+			<button>Approve</button>
+		</form>
+		if len(pending) > 0 {
+			<ul class="plain">
+				for _, p := range pending {
+					<li>
+						<span class="mono">{ p.Code }</span> · { p.Name } <span class="muted">({ p.Kind })</span>
+						<form method="post" action="/pairings/approve" class="inline" hx-boost="false">
+							<input type="hidden" name="code" value={ p.Code }/>
+							<button class="small">Approve</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ linePage(l store.Line, conflicts []store.Conflict, history []store.Snapshot, rows []GraphRow) {
+	@page(l.DisplayTitle(), "saves") {
+		<p class="crumbs"><a href="/">Saves</a> /</p>
+		<h1>{ l.DisplayTitle() } <span class="muted">· { l.PlayerName }</span></h1>
+		<p class="muted mono small">{ l.GameID }</p>
+		for _, c := range conflicts {
+			<section class="card warn">
+				<h2>Conflict with { c.DeviceName }</h2>
+				<p class="muted">Both saves are kept whatever you choose. The other one stays in the history below.</p>
+				<div class="versus">
+					if l.Head != nil {
+						@conflictSide("Current save", *l.Head, c.ID, "head")
+					}
+					@conflictSide("From "+c.DeviceName, c.Branch, c.ID, "branch")
+				</div>
+			</section>
+		}
+		<section class="card">
+			<h2>History</h2>
+			<table class="history">
+				<tbody>
+					for i, s := range history {
+						<tr class={ templ.KV("head", l.Head != nil && s.ID == l.Head.ID) }>
+							<td class="graph">@graphCell(rows[i], l.Head != nil && s.ID == l.Head.ID)</td>
+							<td>
+								<div>
+									<strong>{ source(s) }</strong>
+									if l.Head != nil && s.ID == l.Head.ID {
+										<span class="badge">current</span>
+									}
+									if s.MergeParentID != nil {
+										<span class="badge">resolved</span>
+									}
+									if s.Pinned {
+										<span class="badge pin">pinned</span>
+									}
+								</div>
+								<div class="muted small">
+									{ ago(s.CreatedAt) } · { plural(s.FileCount, "file", "files") }, { size(s.TotalSize) }
+									if s.GameVersion != "" {
+										· v{ s.GameVersion }
+									}
+									if s.Note != "" {
+										· { s.Note }
+									}
+								</div>
+							</td>
+							<td class="actions">
+								<a class="button small ghost" href={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/download", s.ID)) } hx-boost="false">Download</a>
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/pin", s.ID)) } class="inline">
+									if s.Pinned {
+										<button class="small ghost">Unpin</button>
+									} else {
+										<input type="hidden" name="pin" value="1"/>
+										<button class="small ghost">Pin</button>
+									}
+								</form>
+								if l.Head == nil || s.ID != l.Head.ID {
+									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/restore", s.ID)) } class="inline"
+										hx-confirm="Make this the current save? Devices will download it on their next sync. Nothing is deleted.">
+										<button class="small">Restore</button>
+									</form>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</section>
+	}
+}
+
+templ conflictSide(title string, s store.Snapshot, conflictID int64, keep string) {
+	<div class="side">
+		<h3>{ title }</h3>
+		<p>{ source(s) }</p>
+		<p class="muted small">{ ago(s.CreatedAt) } · { plural(s.FileCount, "file", "files") }, { size(s.TotalSize) }
+			if s.GameVersion != "" {
+				· v{ s.GameVersion }
+			}
+		</p>
+		<form method="post" action={ templ.SafeURL(fmt.Sprintf("/conflicts/%d/resolve", conflictID)) }>
+			<input type="hidden" name="keep" value={ keep }/>
+			<button>Keep this one</button>
+		</form>
+	</div>
+}
+
+templ graphCell(r GraphRow, head bool) {
+	<svg width={ fmt.Sprint(r.Width) } height={ fmt.Sprint(rowHeight) } viewBox={ fmt.Sprintf("0 0 %d %d", r.Width, rowHeight) } aria-hidden="true">
+		for _, s := range r.Segs {
+			<line x1={ fmt.Sprint(s.X1) } y1={ fmt.Sprint(s.Y1) } x2={ fmt.Sprint(s.X2) } y2={ fmt.Sprint(s.Y2) } class={ fmt.Sprintf("lane%d", s.Lane%6) }></line>
+		}
+		<circle cx={ fmt.Sprint(r.CX) } cy={ fmt.Sprint(r.CY) } r={ nodeRadius(head) } class={ fmt.Sprintf("lane%d", r.Lane%6), templ.KV("headnode", head) }></circle>
+	</svg>
+}
+
+templ devicesPage(devices []store.Device, profiles []store.Profile, players []store.Player) {
+	@page("Devices", "devices") {
+		<section class="card">
+			<h2>Players</h2>
+			<p class="muted">A player is a person. Bind each device profile to one, and that profile's saves join that player's history.</p>
+			if len(players) > 0 {
+				<p>
+					for i, p := range players {
+						if i > 0 {
+							,
+						}
+						<strong>{ p.Name }</strong>
+					}
+				</p>
+			}
+			<form method="post" action="/players" class="row">
+				<input name="name" placeholder="New player name" required/>
+				<button>Add player</button>
+			</form>
+		</section>
+		<section class="card">
+			<h2>Devices</h2>
+			if len(devices) == 0 {
+				<p class="muted">No devices yet. Start pairing on a device and approve its code on the Saves page.</p>
+			}
+			for _, d := range devices {
+				<div class={ "device", templ.KV("revoked", d.Revoked) }>
+					<div class="row spread">
+						<div>
+							<strong>{ d.Name }</strong> <span class="muted">{ d.Kind }</span>
+							if d.Revoked {
+								<span class="badge">revoked</span>
+							} else if d.LastSeenAt != nil {
+								<span class="muted small">· seen { ago(*d.LastSeenAt) }</span>
+							}
+						</div>
+						if !d.Revoked {
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/devices/%d/revoke", d.ID)) }
+								hx-confirm={ "Revoke " + d.Name + "? It will have to pair again. Its saves stay." }>
+								<button class="small ghost">Revoke</button>
+							</form>
+						}
+					</div>
+					<table class="profiles">
+						for _, p := range profiles {
+							if p.DeviceID == d.ID {
+								<tr>
+									<td>
+										{ profileName(p) }
+										<div class="muted mono small">{ p.LocalID }</div>
+									</td>
+									<td>
+										<form method="post" action={ templ.SafeURL(fmt.Sprintf("/profiles/%d/bind", p.ID)) }
+											hx-post={ fmt.Sprintf("/profiles/%d/bind", p.ID) } hx-trigger="change" hx-swap="none">
+											<select name="player">
+												<option value="" selected?={ p.PlayerID == nil }>Not synced</option>
+												for _, pl := range players {
+													<option value={ fmt.Sprint(pl.ID) } selected?={ p.PlayerID != nil && *p.PlayerID == pl.ID }>{ pl.Name }</option>
+												}
+											</select>
+										</form>
+									</td>
+								</tr>
+							}
+						}
+					</table>
+				</div>
+			}
+		</section>
+	}
+}
+
+templ messagePage(title, message string) {
+	@page(title, "saves") {
+		<section class="card narrow">
+			<h1>{ title }</h1>
+			<p>{ message }</p>
+			<p><a href="/">Back</a></p>
+		</section>
+	}
+}
