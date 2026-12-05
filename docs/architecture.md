@@ -29,7 +29,7 @@ build on an existing one, are in [approach-options.md](approach-options.md).
 | Server and panel | `cmd/transaver-server`, `internal/server`, `internal/store` | working | [server.md](server.md) |
 | PC agent | `cmd/transaver`, `internal/agent` | working, tested on synthetic installs | [pc-agent.md](pc-agent.md), [emulators.md](emulators.md) |
 | Console core | `console/core` | working, tested natively against the server | [console-core.md](console-core.md) |
-| Switch app | `console/switch` | in progress | [switch-app.md](switch-app.md) |
+| Switch app | `console/switch` | builds; awaiting a hardware test | [switch-app.md](switch-app.md) |
 | Wii U plugin | `console/wiiu` | in progress, untested on hardware | [wiiu-plugin.md](wiiu-plugin.md) |
 
 The server is deliberately boring. The hard parts are on the clients:

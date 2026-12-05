@@ -62,31 +62,6 @@ private:
     std::string path_;
 };
 
-// Walks root, appending files as "<area>/<relative path>".
-Status walk(const std::string& root, const std::string& prefix, std::vector<Entry>& out) {
-    auto names = fsutil::list(root);
-    if (!names.ok()) return names.error();
-    for (const auto& name : *names) {
-        std::string full = root + "/" + name;
-        std::string rel = prefix + "/" + name;
-        struct stat st;
-        if (stat(full.c_str(), &st) != 0) return os_error("stat", full);
-        if (S_ISDIR(st.st_mode)) {
-            TSV_TRY(walk(full, rel, out));
-        } else if (S_ISREG(st.st_mode)) {
-            FILE* f = std::fopen(full.c_str(), "rb");
-            if (!f) return os_error("open", full);
-            FileReader r(f);
-            uint64_t size = 0;
-            auto sum = hash_reader(r, &size);
-            if (!sum.ok()) return fail("hash " + full + ": " + sum.error().message);
-            out.push_back(Entry{rel, size, *sum});
-        }
-        // Anything else (links, devices) is not part of a save.
-    }
-    return ok();
-}
-
 // Finishes or undoes a swap cut short by a crash. See internal/savefs.
 Status recover_swap(const std::string& root) {
     std::string old = root + kOldSuffix;
@@ -103,6 +78,48 @@ Status recover_swap(const std::string& root) {
 }  // namespace
 
 namespace fsutil {
+
+std::string join(const std::string& dir, const std::string& name) {
+    if (!dir.empty() && dir.back() == '/') return dir + name;
+    return dir + "/" + name;
+}
+
+Status hash_tree(const std::string& root, const std::string& prefix, std::vector<Entry>& out) {
+    auto names = list(root);
+    if (!names.ok()) return names.error();
+    for (const auto& name : *names) {
+        std::string full = join(root, name);
+        std::string rel = prefix + "/" + name;
+        struct stat st;
+        if (stat(full.c_str(), &st) != 0) return os_error("stat", full);
+        if (S_ISDIR(st.st_mode)) {
+            TSV_TRY(hash_tree(full, rel, out));
+        } else if (S_ISREG(st.st_mode)) {
+            auto r = open_reader(full);
+            if (!r.ok()) return r.error();
+            uint64_t size = 0;
+            auto sum = hash_reader(**r, &size);
+            if (!sum.ok()) return fail("hash " + full + ": " + sum.error().message);
+            out.push_back(Entry{rel, size, *sum});
+        }
+        // Anything else (links, devices) is not part of a save.
+    }
+    return ok();
+}
+
+Result<std::unique_ptr<Reader>> open_reader(const std::string& p) {
+    FILE* f = std::fopen(p.c_str(), "rb");
+    if (!f) return os_error("open", p);
+    return std::unique_ptr<Reader>(new FileReader(f));
+}
+
+Result<std::unique_ptr<Writer>> create_writer(const std::string& p) {
+    size_t slash = p.find_last_of('/');
+    if (slash != std::string::npos) TSV_TRY(mkdirs(p.substr(0, slash)));
+    FILE* f = std::fopen(p.c_str(), "wb");
+    if (!f) return os_error("create", p);
+    return std::unique_ptr<Writer>(new FileWriter(f, p));
+}
 
 bool exists(const std::string& p) {
     struct stat st;
@@ -132,7 +149,7 @@ Status remove_all(const std::string& p) {
     if (S_ISDIR(st.st_mode)) {
         auto names = list(p);
         if (!names.ok()) return names.error();
-        for (const auto& n : *names) TSV_TRY(remove_all(p + "/" + n));
+        for (const auto& n : *names) TSV_TRY(remove_all(join(p, n)));
         if (rmdir(p.c_str()) != 0) return os_error("rmdir", p);
     } else if (unlink(p.c_str()) != 0) {
         return os_error("unlink", p);
@@ -149,11 +166,12 @@ Status write_file(const std::string& p, const std::string& data) {
     size_t slash = p.find_last_of('/');
     if (slash != std::string::npos) TSV_TRY(mkdirs(p.substr(0, slash)));
     std::string tmp = p + ".tmp";
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) return os_error("create", tmp);
-    FileWriter w(f, tmp);
-    TSV_TRY(w.write(data.data(), data.size()));
-    TSV_TRY(w.close());
+    auto w = create_writer(tmp);
+    if (!w.ok()) return w.error();
+    TSV_TRY((*w)->write(data.data(), data.size()));
+    TSV_TRY((*w)->close());
+    // rename() won't replace an existing file on every platform's devoptab.
+    if (exists(p)) TSV_TRY(remove_all(p));
     return rename(tmp, p);
 }
 
@@ -194,7 +212,7 @@ Result<std::vector<Entry>> FolderStore::scan() {
     std::vector<Entry> out;
     for (const auto& [area, root] : areas_) {
         TSV_TRY(recover_swap(root));
-        TSV_TRY(walk(root, area, out));
+        TSV_TRY(fsutil::hash_tree(root, area, out));
     }
     return out;
 }
@@ -210,9 +228,7 @@ Result<std::string> FolderStore::resolve(const std::string& path, bool staged) c
 Result<std::unique_ptr<Reader>> FolderStore::open(const std::string& path) {
     auto p = resolve(path, false);
     if (!p.ok()) return p.error();
-    FILE* f = std::fopen(p->c_str(), "rb");
-    if (!f) return os_error("open", *p);
-    return std::unique_ptr<Reader>(new FileReader(f));
+    return fsutil::open_reader(*p);
 }
 
 Status FolderStore::begin_replace() {
@@ -228,10 +244,7 @@ Result<std::unique_ptr<Writer>> FolderStore::create(const std::string& path, uin
     if (!replacing_) return fail("create outside a replace");
     auto p = resolve(path, true);
     if (!p.ok()) return p.error();
-    TSV_TRY(fsutil::mkdirs(p->substr(0, p->find_last_of('/'))));
-    FILE* f = std::fopen(p->c_str(), "wb");
-    if (!f) return os_error("create", *p);
-    return std::unique_ptr<Writer>(new FileWriter(f, *p));
+    return fsutil::create_writer(*p);
 }
 
 Status FolderStore::commit_replace() {

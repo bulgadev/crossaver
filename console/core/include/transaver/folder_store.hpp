@@ -35,8 +35,15 @@ private:
     bool replacing_ = false;
 };
 
-// Small POSIX helpers, exposed for the platforms and the tests.
+// Small POSIX helpers, exposed for the platforms and the tests. Paths may
+// start with a devoptab device ("sdmc:/", "save:/").
 namespace fsutil {
+std::string join(const std::string& dir, const std::string& name);
+// Hashes every regular file under root, as "<prefix>/<relative path>".
+Status hash_tree(const std::string& root, const std::string& prefix, std::vector<Entry>& out);
+Result<std::unique_ptr<Reader>> open_reader(const std::string& p);
+// Creates the file and any missing parent folders.
+Result<std::unique_ptr<Writer>> create_writer(const std::string& p);
 bool exists(const std::string& p);
 bool is_dir(const std::string& p);
 Status mkdirs(const std::string& p);
