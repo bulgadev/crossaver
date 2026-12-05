@@ -100,10 +100,10 @@ func TestParseRoundTrip(t *testing.T) {
 
 func TestParseIsStrict(t *testing.T) {
 	bad := []string{
-		hashA + " 1 account/a",                              // no newline
-		hashA + " 01 account/a\n",                           // non-canonical number
+		hashA + " 1 account/a",                             // no newline
+		hashA + " 01 account/a\n",                          // non-canonical number
 		hashB + " 1 device/b\n" + hashA + " 1 account/a\n", // unsorted
-		hashA + "  1 account/a\n",                           // double space
+		hashA + "  1 account/a\n",                          // double space
 	}
 	for _, s := range bad {
 		if _, err := Parse([]byte(s)); err == nil {
