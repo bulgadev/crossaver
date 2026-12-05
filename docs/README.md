@@ -17,6 +17,9 @@ plugin builds and is untested on hardware.
   `internal/syncrule` or `internal/store/sync.go`.
 - [approach-options.md](approach-options.md): the decisions made before
   any code, and why.
+- [proposal-hosted.md](proposal-hosted.md): **under discussion.** The plan
+  for a hosted service, a web panel that works as a full client, desktop
+  agents on all three OSes, and a public API.
 
 ## Reference
 
@@ -50,6 +53,14 @@ plugin builds and is untested on hardware.
   and Aroma plugin hooks.
 - [research/sync-model.md](research/sync-model.md): versioning, conflict
   detection and safe restores.
+- [research/ux.md](research/ux.md): how other tools handle setup,
+  conflicts, recovery and moving saves by hand, and the principles we
+  take from them.
+- [research/desktop.md](research/desktop.md): tray icons, start at login,
+  and signing on Linux, macOS and Windows.
+- [research/hosting.md](research/hosting.md): what a hosted, multi-account
+  service needs: tenancy, HTTPS on consoles, storage costs, a public API,
+  legal concerns.
 
 Claims in the research docs are marked **[source]** (read in code, with
 the commit noted), **[doc]** (stated by the project or switchbrew) or
