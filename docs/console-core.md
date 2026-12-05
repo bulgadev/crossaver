@@ -17,11 +17,12 @@ in step by tests, not by convention (see [Testing](#testing)).
 | `sha256.*` | Portable SHA-256. Loads words big-endian byte by byte, so it is the same code on the Wii U's PowerPC and on x86 or ARM. |
 | `json.*` | A small JSON reader and writer. Integers only: the protocol has no fractions, and a fraction is rejected, not rounded. Input size and nesting depth are capped. |
 | `manifest.*` | The canonical manifest and its hash, byte for byte like `internal/manifest`. Path validation is the same rule set, including UTF-8 well-formedness. |
-| `http.*` | HTTP/1.1 over BSD sockets: one request per connection, streamed request bodies, Content-Length or chunked responses. Response parsing is separate from the socket so tests feed it canned bytes. Plain HTTP only (see [Limits](#limits)). |
+| `http.*` | HTTP/1.1 over BSD sockets: one request per connection, streamed request bodies, Content-Length or chunked responses. Timeouts use `select()`, because the Wii U's sockets have no `SO_RCVTIMEO`. Response parsing is separate from the socket so tests feed it canned bytes. Plain HTTP only (see [Limits](#limits)). |
 | `client.*` | One method per endpoint in the protocol. |
 | `engine.*` | `Engine::sync(Target)`: the plan, push and pull steps. |
 | `platform.hpp` | What a platform supplies: a `SaveStore` per save and a `Log`. |
-| `folder_store.*` | A `SaveStore` over ordinary folders, used by the Wii U plugin and the native tools. |
+| `folder_store.*` | A `SaveStore` over ordinary folders, used by the Wii U plugin and the native tools. Platforms can hook the moment before the swap and after it. |
+| `file_log.*` | A `Log` that appends to a file on the SD card. |
 
 ## The save store
 

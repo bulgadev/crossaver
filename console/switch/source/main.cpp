@@ -13,10 +13,10 @@
 #include <vector>
 
 #include "config.hpp"
-#include "file_log.hpp"
 #include "nx_save.hpp"
 #include "transaver/client.hpp"
 #include "transaver/engine.hpp"
+#include "transaver/file_log.hpp"
 #include "transaver/http.hpp"
 #include "ui.hpp"
 
@@ -365,7 +365,7 @@ private:
                 std::string title;
                 if (!nx::game_info(app, &title, nullptr)) continue;  // not installed here
                 rows_.push_back(Row{"no save", ui::color::kYellow, title.empty() ? l.game : title,
-                                    us.user.nickname, "start the game once on this Switch, then sync"});
+                                    us.user.nickname, "start it once here, sync, then keep the server's side in the panel"});
                 counts["no save"]++;
             }
         }
@@ -422,21 +422,36 @@ private:
         std::printf("%s", c::kReset);
         row++;
 
+        // Each result is one line, plus a dim line under it for any detail,
+        // so error messages are readable rather than cut off.
+        struct Line {
+            const Row* row;
+            bool detail;
+        };
+        std::vector<Line> lines;
+        for (const auto& r : rows_) {
+            lines.push_back({&r, false});
+            if (!r.detail.empty()) lines.push_back({&r, true});
+        }
         int visible = ui::kRows - 3 - row;
-        int max_scroll = std::max(0, int(rows_.size()) - visible);
+        int max_scroll = std::max(0, int(lines.size()) - visible);
         scroll_ = std::min(scroll_, max_scroll);
-        for (int i = scroll_; i < int(rows_.size()) && row < ui::kRows - 2; i++) {
-            const Row& r = rows_[i];
+        for (int i = scroll_; i < int(lines.size()) && row < ui::kRows - 2; i++) {
+            const Row& r = *lines[i].row;
             ui::at(row++, 3);
+            if (lines[i].detail) {
+                std::printf("%s", c::kDim);
+                ui::at(row - 1, 14);
+                ui::text(r.detail, ui::kCols - 15);
+                std::printf("%s", c::kReset);
+                continue;
+            }
             std::printf("%s", r.color);
             ui::text(r.status, 9, true);
-            std::printf("%s ", c::kReset);
-            ui::text(r.game, 32, true);
-            std::printf(" ");
-            ui::text(r.user, 12, true);
-            std::printf(" %s", c::kDim);
-            ui::text(r.detail, ui::kCols - 3 - 9 - 1 - 32 - 1 - 12 - 2);
-            std::printf("%s", c::kReset);
+            std::printf("%s  ", c::kReset);
+            ui::text(r.game, 46, true);
+            std::printf("  ");
+            ui::text(r.user, ui::kCols - 3 - 9 - 2 - 46 - 2 - 1);
         }
 
         std::string hints = "A sync   Y refresh users   X forget server   + exit";
@@ -447,7 +462,7 @@ private:
 
     PadState* pad_;
     Config config_;
-    FileLog log_;
+    transaver::FileLog log_{std::string(kConfigDir) + "/switch.log"};
     std::vector<UserState> users_;
     std::vector<Row> rows_;
     std::string summary_;

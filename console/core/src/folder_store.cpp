@@ -259,13 +259,14 @@ Status FolderStore::commit_replace() {
             TSV_TRY(fsutil::remove_all(staged));
             continue;
         }
+        TSV_TRY(prepare_staged(staged));
         std::string old = root + kOldSuffix;
         if (fsutil::exists(root)) TSV_TRY(fsutil::rename(root, old));
         TSV_TRY(fsutil::rename(staged, root));
         TSV_TRY(fsutil::remove_all(old));
     }
     replacing_ = false;
-    return ok();
+    return after_commit();
 }
 
 void FolderStore::abort_replace() {

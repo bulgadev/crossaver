@@ -6,7 +6,7 @@ game.
 
 Status: the server, PC agent and console core work and are tested. The
 Switch app builds and is waiting for its first hardware test. The Wii U
-plugin is being written.
+plugin builds and is untested on hardware.
 
 ## Start here
 
@@ -37,6 +37,8 @@ plugin is being written.
   consoles, and how it's tested against the Go one.
 - [switch-app.md](switch-app.md): the Switch homebrew app, how it writes
   saves through the journal, and a checklist for testing on a console.
+- [wiiu-plugin.md](wiiu-plugin.md): the Wii U Aroma plugin, when it
+  syncs, and what still needs checking on hardware.
 
 ## Research
 

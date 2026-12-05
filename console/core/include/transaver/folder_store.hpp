@@ -28,6 +28,16 @@ public:
     Status commit_replace() override;
     void abort_replace() override;
 
+protected:
+    // Called with each staged area folder once every file is written, just
+    // before the swap. The Wii U uses it to set file modes the games expect.
+    virtual Status prepare_staged(const std::string& dir) {
+        (void)dir;
+        return ok();
+    }
+    // Called after every area was swapped in, e.g. to flush a volume.
+    virtual Status after_commit() { return ok(); }
+
 private:
     Result<std::string> resolve(const std::string& path, bool staged) const;
 

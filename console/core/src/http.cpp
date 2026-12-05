@@ -5,6 +5,7 @@
 
 #include <netdb.h>
 #include <netinet/in.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -225,6 +226,22 @@ Result<HttpResponse> read_response(ByteSource& src, Writer* sink, size_t max_bod
 
 namespace {
 
+// Waits until fd can be read (or written). SO_RCVTIMEO would be simpler,
+// but the Wii U's socket layer doesn't have it; select() works everywhere.
+Status wait_ready(int fd, bool for_write, int timeout_s) {
+    for (;;) {
+        fd_set set;
+        FD_ZERO(&set);
+        FD_SET(fd, &set);
+        timeval tv{};
+        tv.tv_sec = timeout_s;
+        int n = for_write ? ::select(fd + 1, nullptr, &set, nullptr, &tv) : ::select(fd + 1, &set, nullptr, nullptr, &tv);
+        if (n > 0) return ok();
+        if (n == 0) return fail("http: the server stopped responding");
+        if (errno != EINTR) return fail(std::string("http: select failed: ") + std::strerror(errno));
+    }
+}
+
 class Socket {
 public:
     Socket() = default;
@@ -246,12 +263,9 @@ public:
         for (addrinfo* a = res; a != nullptr; a = a->ai_next) {
             int fd = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
             if (fd < 0) continue;
-            timeval tv{};
-            tv.tv_sec = timeout;
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
             if (::connect(fd, a->ai_addr, a->ai_addrlen) == 0) {
                 fd_ = fd;
+                timeout_ = timeout;
                 st = ok();
                 break;
             }
@@ -263,6 +277,7 @@ public:
 
     Status send_all(const char* p, size_t n) {
         while (n > 0) {
+            TSV_TRY(wait_ready(fd_, true, timeout_));
             ssize_t w = ::send(fd_, p, n, 0);
             if (w < 0 && errno == EINTR) continue;
             if (w <= 0) return fail(std::string("http: send failed: ") + std::strerror(errno));
@@ -273,16 +288,19 @@ public:
     }
 
     int fd() const { return fd_; }
+    int timeout() const { return timeout_; }
 
 private:
     int fd_ = -1;
+    int timeout_ = 30;
 };
 
 class SocketSource : public ByteSource {
 public:
-    explicit SocketSource(int fd) : fd_(fd) {}
+    SocketSource(int fd, int timeout) : fd_(fd), timeout_(timeout) {}
     Result<size_t> read(char* buf, size_t n) override {
         for (;;) {
+            TSV_TRY(wait_ready(fd_, false, timeout_));
             ssize_t r = ::recv(fd_, buf, n, 0);
             if (r < 0 && errno == EINTR) continue;
             if (r < 0) return fail(std::string("http: receive failed: ") + std::strerror(errno));
@@ -292,6 +310,7 @@ public:
 
 private:
     int fd_;
+    int timeout_;
 };
 
 }  // namespace
@@ -324,7 +343,7 @@ Result<HttpResponse> SocketTransport::send(const HttpRequest& req, Writer* sink)
         TSV_TRY(sock.send_all(req.body.data(), req.body.size()));
     }
 
-    SocketSource src(sock.fd());
+    SocketSource src(sock.fd(), sock.timeout());
     return read_response(src, sink);
 }
 

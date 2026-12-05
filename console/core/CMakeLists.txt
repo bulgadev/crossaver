@@ -14,6 +14,7 @@ endif()
 add_library(transaver_core
   src/client.cpp
   src/engine.cpp
+  src/file_log.cpp
   src/folder_store.cpp
   src/http.cpp
   src/json.cpp

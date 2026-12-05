@@ -270,6 +270,35 @@ TEST(folder_store_recovers_interrupted_swap) {
     (void)fsutil::remove_all(dir);
 }
 
+class HookedStore : public FolderStore {
+public:
+    using FolderStore::FolderStore;
+    std::vector<std::string> prepared;
+    int committed = 0;
+
+protected:
+    Status prepare_staged(const std::string& dir) override {
+        // Everything must already be written when this runs.
+        if (!fsutil::exists(dir + "/f.sav")) return fail("prepare_staged ran before the files were written");
+        prepared.push_back(dir);
+        return ok();
+    }
+    Status after_commit() override {
+        committed++;
+        return ok();
+    }
+};
+
+TEST(folder_store_hooks) {
+    std::string dir = temp_dir();
+    HookedStore s({{"account", dir + "/acct"}});
+    EXPECT(write_all(s, {{"account/f.sav", "x"}}).ok());
+    EXPECT_EQ(s.prepared.size(), size_t(1));
+    EXPECT_EQ(s.prepared[0], dir + "/acct.transaver-new");
+    EXPECT_EQ(s.committed, 1);
+    (void)fsutil::remove_all(dir);
+}
+
 TEST(folder_store_refuses_escape) {
     std::string dir = temp_dir();
     FolderStore s({{"account", dir + "/acct"}});

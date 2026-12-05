@@ -44,7 +44,7 @@ suspended in the background.
 | `in sync` | Nothing to do. |
 | `conflict` | Both sides changed. Both are kept; pick one in the panel. |
 | `waiting` | A conflict is still open in the panel. The save is left alone. |
-| `no save` | The player has this game on the server, and it's installed here, but this Switch has no save for it yet. Start the game once to create it, then sync. |
+| `no save` | The player has this game on the server, and it's installed here, but this Switch has no save for it yet. See [Bringing a save to a new console](#bringing-a-save-to-a-new-console). |
 | `error` | Details are in the row and in `sdmc:/config/transaver/switch.log`. |
 
 Settings are in `sdmc:/config/transaver/switch.json`. X forgets the
@@ -71,6 +71,22 @@ and the save stays exactly as it was.
 A game that's running holds its save open. The app can't mount it, so it
 reports an error for that save and changes nothing. Close the game and
 sync again.
+
+## Bringing a save to a new console
+
+The app only writes into saves that already exist. It doesn't create save
+data, because the size and journal of a new save come from the game's
+control data, and getting them wrong could leave a save the game can't
+open. So, for a game you've played elsewhere but never on this Switch:
+
+1. Start the game once, so the system creates its save, and quit.
+2. Sync. The fresh save and the server's save disagree and this console
+   has no history on the line, so the server reports a `conflict`
+   instead of guessing.
+3. In the panel, keep the server's side. The next sync pulls it.
+
+Creating the save data directly, the way JKSV does, would remove steps 1
+to 3. It's planned once the sync itself has been tested on hardware.
 
 ## Identifiers
 
