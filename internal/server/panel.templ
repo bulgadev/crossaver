@@ -502,10 +502,13 @@ templ devicesPage(devices []store.Device, profiles []store.Profile, players []st
 						</p>
 					</div>
 					if !d.Revoked {
-						<form method="post" action={ templ.SafeURL(fmt.Sprintf("/devices/%d/revoke", d.ID)) }
-							hx-confirm={ "Unlink " + d.Name + "? It stops syncing until it's linked again. Its saves stay." }>
-							<button>Unlink</button>
-						</form>
+						<div class="device-actions">
+							<a href={ templ.SafeURL(fmt.Sprintf("/devices/%d/rename", d.ID)) }>Rename</a>
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/devices/%d/revoke", d.ID)) }
+								hx-confirm={ "Unlink " + d.Name + "? It stops syncing until it's linked again. Its saves stay." }>
+								<button>Unlink</button>
+							</form>
+						</div>
 					}
 				</div>
 				if !d.Revoked {
@@ -621,6 +624,25 @@ templ uploadPage(l store.Line, problem string) {
 			if problem != "" {
 				@problemText(problem)
 			}
+		</section>
+	}
+}
+
+templ renamePage(d store.Device, name, problem string) {
+	@page("Rename "+d.Name, "devices") {
+		<p class="crumbs"><a href="/devices">Devices</a></p>
+		<div class="pagehead">
+			<h1>Rename { d.Name }</h1>
+		</div>
+		<section class="narrow-section">
+			<form method="post">
+				<label for="name">Name</label>
+				<input id="name" name="name" value={ name } maxlength="64" required autofocus/>
+				if problem != "" {
+					@problemText(problem)
+				}
+				<button class="primary">Rename the device</button>
+			</form>
 		</section>
 	}
 }

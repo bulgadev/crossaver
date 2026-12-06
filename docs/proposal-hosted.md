@@ -8,7 +8,8 @@ Done so far: accounts, per-account blobs, email sign-in, first-run
 setup, the `/link` page, passkeys, Google and GitHub sign-in (see
 [security.md](security.md#accounts-and-signing-in)); the panel in the
 plain utility look, with the choice box and Undo; the installable web
-app; uploading a save, and "Download for" JKSV, Eden and Cemu.
+app; uploading a save, and "Download for" JKSV, Eden and Cemu;
+renaming devices.
 
 Based on [research/ux.md](research/ux.md),
 [research/desktop.md](research/desktop.md) and

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -481,5 +482,35 @@ func TestUploadsStayInTheirAccount(t *testing.T) {
 	l, _ := s.LineByID(ctx, ana.ID, line)
 	if l.Head == nil || l.Head.ID != snap.ID {
 		t.Fatalf("head is %+v, want %d", l.Head, snap.ID)
+	}
+}
+
+func TestRenameDevice(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	ana, p := account(t, s, "ana@example.com")
+	leo, _ := account(t, s, "leo@example.com")
+	d, _ := pair(t, s, "switch", p)
+
+	if err := s.RenameDevice(ctx, leo.ID, d.ID, "Mine now"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("leo renames ana's device: %v", err)
+	}
+	for _, bad := range []string{"", "   ", strings.Repeat("x", 65), "two\nlines"} {
+		if err := s.RenameDevice(ctx, ana.ID, d.ID, bad); !errors.Is(err, ErrBadName) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if err := s.RenameDevice(ctx, ana.ID, d.ID, "  Living room Switch "); err != nil {
+		t.Fatal(err)
+	}
+	devices, _ := s.Devices(ctx, ana.ID)
+	if devices[0].Name != "Living room Switch" {
+		t.Fatalf("name is %q", devices[0].Name)
+	}
+	if err := s.RevokeDevice(ctx, ana.ID, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameDevice(ctx, ana.ID, d.ID, "Old"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("renaming an unlinked device: %v", err)
 	}
 }

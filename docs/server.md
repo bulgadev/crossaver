@@ -190,7 +190,9 @@ The screens follow [design.md](design.md):
   store and the API but not shown, as nothing prunes versions yet.
 - **Devices** (`/devices`): linked devices, each with its profiles and
   whether each one syncs (or, with several players, whose saves it
-  holds), plus Unlink. Adding a player is here too.
+  holds), plus Rename (`/devices/{id}/rename`) and Unlink. Devices send
+  their name only when they pair, so a new name sticks. Adding a player
+  is here too.
 - **Link a device** (`/link`): approves a device's code. With
   `?code=K7QM-3XRA`, the page names the device and only asks for a
   click.

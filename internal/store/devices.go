@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Player is a person whose saves are synced. An account can hold several,
@@ -281,6 +282,29 @@ func (s *Store) RevokeDevice(ctx context.Context, accountID, id int64) error {
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE devices SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL`,
 		s.unix(), id, accountID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ErrBadName is returned for a device or player name that's empty, longer
+// than 64 bytes, or has control characters in it.
+var ErrBadName = errors.New("store: bad name")
+
+// RenameDevice changes a linked device's name. Devices send their name
+// only when they pair, so a new name sticks.
+func (s *Store) RenameDevice(ctx context.Context, accountID, id int64, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 64 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return ErrBadName
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE devices SET name = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL`,
+		name, id, accountID)
 	if err != nil {
 		return err
 	}

@@ -75,6 +75,8 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.Handle("GET /snapshots/{id}/download", p.signedIn(p.download))
 	mux.Handle("GET /devices", p.signedIn(p.devices))
 	mux.Handle("POST /devices/{id}/revoke", p.signedIn(p.revoke))
+	mux.Handle("GET /devices/{id}/rename", p.signedIn(p.renameForm))
+	mux.Handle("POST /devices/{id}/rename", p.signedIn(p.rename))
 	mux.Handle("POST /profiles/{id}/bind", p.signedIn(p.bind))
 	mux.Handle("POST /players", p.signedIn(p.addPlayer))
 }
@@ -485,6 +487,53 @@ func (p *panel) revoke(w http.ResponseWriter, r *http.Request, a store.Account) 
 		return
 	}
 	http.Redirect(w, r, "/devices", http.StatusSeeOther)
+}
+
+func (p *panel) renameForm(w http.ResponseWriter, r *http.Request, a store.Account) {
+	d, err := p.linkedDevice(r, a)
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	p.render(w, r, renamePage(d, d.Name, ""))
+}
+
+func (p *panel) rename(w http.ResponseWriter, r *http.Request, a store.Account) {
+	d, err := p.linkedDevice(r, a)
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	name := r.FormValue("name")
+	err = p.Store.RenameDevice(r.Context(), a.ID, d.ID, name)
+	if errors.Is(err, store.ErrBadName) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, renamePage(d, name, "Use a name of up to 64 characters."))
+		return
+	}
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/devices", http.StatusSeeOther)
+}
+
+// linkedDevice is the account's device in the path, if it's still linked.
+func (p *panel) linkedDevice(r *http.Request, a store.Account) (store.Device, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return store.Device{}, err
+	}
+	devices, err := p.Store.Devices(r.Context(), a.ID)
+	if err != nil {
+		return store.Device{}, err
+	}
+	for _, d := range devices {
+		if d.ID == id && !d.Revoked {
+			return d, nil
+		}
+	}
+	return store.Device{}, store.ErrNotFound
 }
 
 func (p *panel) bind(w http.ResponseWriter, r *http.Request, a store.Account) {

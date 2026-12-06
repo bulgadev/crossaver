@@ -322,3 +322,5 @@ table.profiles td:last-child { text-align: right; }
 .uploading { color: var(--text-2); margin-top: 16px; }
 .uploading[hidden] { display: none; }
 .details .formats .sep { color: var(--text-2); margin: 0 6px; }
+.device-actions { display: flex; align-items: center; gap: 16px; }
+.device-actions form { margin: 0; }
