@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -28,6 +29,7 @@ type API struct {
 	Blobs   *blobstore.Store
 	Log     *slog.Logger
 	Version string
+	BaseURL string // see Config.BaseURL
 }
 
 // Register adds the API routes to mux.
@@ -104,7 +106,23 @@ func (a *API) pair(w http.ResponseWriter, r *http.Request) {
 		PollSecret: poll,
 		ExpiresIn:  int(time.Until(expires).Seconds()),
 		Interval:   3,
+		LinkURL:    a.base(r) + "/link?code=" + url.QueryEscape(code),
 	})
+}
+
+// base is the server's address for links handed to devices: the
+// configured one, or the one the device used to get here. The device
+// reached the server at that address, so a phone on the same network
+// usually can too. Emails never use this fallback; see auth.go.
+func (a *API) base(r *http.Request) string {
+	if a.BaseURL != "" {
+		return a.BaseURL
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
 }
 
 func (a *API) pairPoll(w http.ResponseWriter, r *http.Request) {

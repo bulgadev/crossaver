@@ -29,8 +29,9 @@ running. Launching from the Album also works, as long as no game is
 suspended in the background.
 
 1. **First run.** Type the server's address, for example
-   `http://192.168.1.20:8420`. The app shows a code. Approve it in the web
-   panel.
+   `http://192.168.1.20:8420`. The app shows a code and the address to
+   type it at (`http://192.168.1.20:8420/link`). Open that on a phone or
+   computer, sign in, and type the code. The app continues by itself.
 2. **Bind users.** In the panel's Devices page, the Switch's users appear
    as `Switch · <nickname>`. Choose a player for each one you want
    synced. Back on the Switch, Y refreshes the list.

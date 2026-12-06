@@ -90,7 +90,7 @@ Result<PairStart> Client::start_pair(const std::string& name, const std::string&
     auto v = call("POST", "/api/v1/pair", &body);
     if (!v.ok()) return v.error();
     PairStart p{(*v)["code"].as_string(), (*v)["poll_secret"].as_string(), int((*v)["expires_in"].as_int()),
-                int((*v)["interval"].as_int(5))};
+                int((*v)["interval"].as_int(5)), (*v)["link_url"].as_string()};
     if (p.code.empty() || p.poll_secret.empty()) return fail("client: server sent an empty pairing code");
     if (p.interval < 1) p.interval = 1;
     return p;

@@ -78,7 +78,9 @@ device it was played on, and a state:
 
 - The console shows a QR code and a short code.
 - Scanning the QR code opens `/link?code=…` with the code already filled
-  in. If you're not logged in, you log in first and come back to the
+  in. (Built: the server's `link_url`, the page, and the agent opening
+  it. Still to do: drawing the QR code on the Switch, which needs a
+  pixel-level screen instead of the text console.) If you're not logged in, you log in first and come back to the
   same page. Then it's one tap.
 - The console continues by itself.
 

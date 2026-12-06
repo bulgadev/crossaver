@@ -19,6 +19,7 @@ import (
 
 	"github.com/bulgadev/transaver/internal/agent"
 	"github.com/bulgadev/transaver/internal/client"
+	"github.com/bulgadev/transaver/internal/protocol"
 	"github.com/bulgadev/transaver/internal/syncer"
 )
 
@@ -99,8 +100,18 @@ func pair(ctx context.Context, cfg *agent.Config, args []string, name string) er
 	if name == "" {
 		name, _ = os.Hostname()
 	}
-	token, err := client.Pair(ctx, args[0], name, "agent", func(code string) {
-		fmt.Printf("\nOpen the transaver panel and approve this code:\n\n    %s\n\nWaiting...\n", code)
+	token, err := client.Pair(ctx, args[0], name, "agent", func(start protocol.PairResponse) {
+		if start.LinkURL == "" { // a server from before link URLs
+			fmt.Printf("\nOpen the transaver panel and approve this code:\n\n    %s\n\nWaiting...\n", start.Code)
+			return
+		}
+		opened := openBrowser(start.LinkURL) == nil
+		if opened {
+			fmt.Printf("\nYour browser should open the transaver panel. Check it shows this code, then approve it:\n\n")
+		} else {
+			fmt.Printf("\nOpen this link in a browser and approve the code:\n\n    %s\n\n", start.LinkURL)
+		}
+		fmt.Printf("    %s\n\nWaiting...\n", start.Code)
 	})
 	if err != nil {
 		return err
@@ -109,7 +120,7 @@ func pair(ctx context.Context, cfg *agent.Config, args []string, name string) er
 	if err := cfg.Save(); err != nil {
 		return err
 	}
-	fmt.Println("Paired. Next: on the panel's Devices page, choose a player for each profile.")
+	fmt.Println("Linked. Next: on the panel's Devices page, choose whose saves each profile holds.")
 	fmt.Println("Then run: transaver sync")
 	return nil
 }

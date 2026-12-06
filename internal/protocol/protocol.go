@@ -35,6 +35,10 @@ type PairResponse struct {
 	PollSecret string `json:"poll_secret"`
 	ExpiresIn  int    `json:"expires_in"` // seconds
 	Interval   int    `json:"interval"`   // seconds between polls
+	// LinkURL opens the panel's approval page with the code filled in
+	// (RFC 8628's verification_uri_complete). Clients open it in a browser
+	// or show it as a QR code. Added in server 0.2; older servers omit it.
+	LinkURL string `json:"link_url,omitempty"`
 }
 
 // PollRequest asks whether the user approved the code.

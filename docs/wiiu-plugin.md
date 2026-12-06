@@ -34,8 +34,9 @@ wiiu-env's devkitPPC image. The result is `console/wiiu/transaver.wps`.
    {"server": "http://192.168.1.20:8420"}
    ```
 
-3. Boot. When the Wii U Menu appears, a notification shows a pairing
-   code. It repeats every 20 seconds until you approve it in the panel.
+3. Boot. When the Wii U Menu appears, a notification says which address
+   to open and which code to type there (`open http://…/link and type
+   K7QM-4XPR`). It repeats every 20 seconds until you approve it.
    The plugin then writes its token into the same file.
 4. In the panel's Devices page, choose a player for each Wii U account
    (`Wii U · <Mii name>`).

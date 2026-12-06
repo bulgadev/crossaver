@@ -201,7 +201,14 @@ private:
             ui::clear();
             ui::header(server);
             ui::at(8, 3);
-            std::printf("Open the transaver panel in a browser and approve this code:");
+            if (start->link_url.empty()) {
+                std::printf("Open the transaver panel in a browser and approve this code:");
+            } else {
+                std::printf("On your phone or computer, open %s%s%s", ui::color::kBold, start->link_page().c_str(),
+                            ui::color::kReset);
+                ui::at(9, 3);
+                std::printf("and type this code:");
+            }
             std::string spaced;
             for (char ch : start->code) {
                 spaced += ch;
@@ -234,8 +241,8 @@ private:
                         return false;
                     }
                     log_.info("paired with " + server);
-                    message("Paired",
-                            "Next, in the panel's Devices page, choose a player for each user on this Switch. "
+                    message("Linked",
+                            "Next, on the panel's Devices page, choose whose saves each user on this Switch holds. "
                             "Then press A here to sync.",
                             ui::color::kGreen);
                     return true;

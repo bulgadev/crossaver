@@ -96,7 +96,8 @@ password is ever typed on a controller.
 
 ```
 POST /api/v1/pair        {"name": "Switch", "kind": "console"}
-→ 200 {"code": "K7QM-4XPR", "poll_secret": "...", "expires_in": 600, "interval": 3}
+→ 200 {"code": "K7QM-4XPR", "poll_secret": "...", "expires_in": 600, "interval": 3,
+       "link_url": "http://192.168.1.20:8420/link?code=K7QM-4XPR"}
 
 POST /api/v1/pair/poll   {"poll_secret": "..."}
 → 200 {"status": "pending"}
@@ -107,7 +108,14 @@ POST /api/v1/pair/poll   {"poll_secret": "..."}
 Codes use 32 characters with the easily confused ones left out (no
 `0/O`, `1/I/L`), and the panel accepts them in any case, with or without
 the dash. Someone signed in approves the code at `/link`, and the device
-joins their account. The token is created when the device first polls
+joins their account.
+
+`link_url` is that page with the code filled in, like RFC 8628's
+`verification_uri_complete`: the PC agent opens it in a browser, and the
+consoles show it without the query (`…/link`) next to the code. It uses
+the server's configured address (`TRANSAVER_URL`), or else the address
+the device used to reach it. Servers from before accounts leave it out,
+and clients fall back to "approve this code in the panel". The token is created when the device first polls
 after approval, and is returned exactly once. The server stores only its
 SHA-256.
 

@@ -33,7 +33,7 @@ type Config struct {
 // web panel.
 func Handler(cfg Config) http.Handler {
 	mux := http.NewServeMux()
-	api := &API{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log, Version: cfg.Version}
+	api := &API{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log, Version: cfg.Version, BaseURL: cfg.BaseURL}
 	api.Register(mux)
 	registerPanel(mux, cfg)
 	return logRequests(cfg.Log, mux)

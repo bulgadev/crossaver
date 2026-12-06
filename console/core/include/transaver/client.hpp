@@ -39,6 +39,11 @@ struct PairStart {
     std::string poll_secret;
     int expires_in = 0;
     int interval = 5;
+    std::string link_url;  // the panel page that approves this code; empty from older servers
+
+    // link_page is link_url without the code: the short address to show
+    // next to the code, for people who'd rather type the code than a URL.
+    std::string link_page() const { return link_url.substr(0, link_url.find('?')); }
 };
 
 struct PairPoll {

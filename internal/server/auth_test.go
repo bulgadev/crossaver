@@ -297,7 +297,12 @@ func (s *site) pairOver(b *http.Client, name string) string {
 	json.NewDecoder(resp.Body).Decode(&start)
 	resp.Body.Close()
 
-	_, page := s.get(b, "/link?code="+url.QueryEscape(start.Code))
+	// The device gets a link with its code in it; opening it signed in
+	// shows the device and a single button.
+	if want := s.srv.URL + "/link?code=" + url.QueryEscape(start.Code); start.LinkURL != want {
+		s.t.Fatalf("link_url = %q, want %q", start.LinkURL, want)
+	}
+	_, page := s.get(b, strings.TrimPrefix(start.LinkURL, s.srv.URL))
 	if !strings.Contains(page, name) {
 		s.t.Fatalf("the link page doesn't name the device:\n%s", page)
 	}

@@ -52,7 +52,10 @@ int main(int argc, char** argv) {
         Client c(transport, "");
         auto start = c.start_pair(argv[3], "console");
         if (!start.ok()) return die(start.error());
-        std::printf("approve this code in the panel: %s\n", start->code.c_str());
+        if (start->link_url.empty())
+            std::printf("approve this code in the panel: %s\n", start->code.c_str());
+        else
+            std::printf("approve this code at %s: %s\n", start->link_page().c_str(), start->code.c_str());
         std::fflush(stdout);
         auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(start->expires_in);
         while (std::chrono::steady_clock::now() < deadline) {

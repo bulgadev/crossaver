@@ -3,6 +3,7 @@
 #include <string>
 
 #include "check.hpp"
+#include "transaver/client.hpp"
 #include "transaver/folder_store.hpp"
 #include "transaver/http.hpp"
 #include "transaver/json.hpp"
@@ -307,6 +308,13 @@ TEST(folder_store_refuses_escape) {
     EXPECT(!s.create("device/x", 1).ok());
     s.abort_replace();
     (void)fsutil::remove_all(dir);
+}
+
+TEST(pair_start_link_page) {
+    PairStart p;
+    EXPECT_EQ(p.link_page(), std::string());
+    p.link_url = "http://192.168.1.5:8420/link?code=K7QM-4XPR";
+    EXPECT_EQ(p.link_page(), std::string("http://192.168.1.5:8420/link"));
 }
 
 int main() { return check::run_all(); }

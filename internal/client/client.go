@@ -142,15 +142,15 @@ func PollPair(ctx context.Context, baseURL, pollSecret string) (protocol.PollRes
 	return poll, err
 }
 
-// Pair runs the whole pairing flow: it asks for a code, calls show with it,
-// and polls until the user approves it in the panel. It returns the device
-// token.
-func Pair(ctx context.Context, baseURL, name, kind string, show func(code string)) (string, error) {
+// Pair runs the whole pairing flow: it asks for a code, calls show with
+// the server's answer (the code, and a link that approves it), and polls
+// until the user approves it in the panel. It returns the device token.
+func Pair(ctx context.Context, baseURL, name, kind string, show func(protocol.PairResponse)) (string, error) {
 	start, err := StartPair(ctx, baseURL, name, kind)
 	if err != nil {
 		return "", err
 	}
-	show(start.Code)
+	show(start)
 
 	interval := time.Duration(max(start.Interval, 1)) * time.Second
 	deadline := time.Now().Add(time.Duration(start.ExpiresIn) * time.Second)

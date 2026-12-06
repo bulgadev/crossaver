@@ -240,7 +240,10 @@ void Worker::run() {
         uint64_t since_notice = 1 << 30;
         while (waited < limit && !cancelled()) {
             if (since_notice >= 20000) {
-                notify("approve code " + start->code + " in the panel to pair this Wii U");
+                if (start->link_url.empty())
+                    notify("approve code " + start->code + " in the transaver panel to link this Wii U");
+                else
+                    notify("to link this Wii U, open " + start->link_page() + " and type " + start->code);
                 since_notice = 0;
             }
             sleep_ms(step);
@@ -257,7 +260,7 @@ void Worker::run() {
                     notify_error("paired, but the token couldn't be saved to the SD card");
                     return;
                 }
-                notify("paired. Choose a player for each account in the panel's Devices page.");
+                notify("linked. On the panel's Devices page, choose whose saves each account holds.");
                 log.info("paired with " + config.server);
                 break;
             }

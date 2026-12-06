@@ -8,11 +8,15 @@ emulator layouts are in [emulators.md](emulators.md).
 ## Use
 
 ```sh
-transaver pair http://server:8420     # shows a code; approve it in the panel
+transaver pair http://server:8420     # opens the panel's /link page; approve the code
 transaver detect                      # what it found: emulators, profiles, saves
 transaver sync                        # one pass, prints each save's action
 transaver run                         # keep syncing; run this as a service
 ```
+
+`pair` opens your browser at the server's link page with the code filled
+in, so approving is one click once you're signed in. On a machine without
+a desktop (over SSH), it prints the link instead.
 
 After pairing, the panel's Devices page lists the PC's profiles. Choose a
 player for each one you want synced. Until you do, those saves are
