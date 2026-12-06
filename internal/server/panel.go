@@ -23,10 +23,16 @@ var staticFiles embed.FS
 
 type panel struct {
 	Config
+	keys *passkeys // nil when passkeys can't work at BaseURL
 }
 
 func registerPanel(mux *http.ServeMux, cfg Config) {
-	p := &panel{cfg}
+	p := &panel{Config: cfg}
+	keys, err := newPasskeys(cfg.BaseURL)
+	if err != nil {
+		cfg.Log.Error("passkeys are off", "error", err)
+	}
+	p.keys = keys
 	static, _ := fs.Sub(staticFiles, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 
@@ -39,6 +45,13 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.HandleFunc("GET /login/verify", p.verifyForm)
 	mux.HandleFunc("POST /login/verify", p.verify)
 	mux.Handle("POST /logout", p.signedIn(p.logout))
+	mux.HandleFunc("POST /login/passkey/start", p.passkeySignInStart)
+	mux.HandleFunc("POST /login/passkey", p.passkeySignIn)
+	mux.Handle("GET /account", p.signedIn(p.account))
+	mux.Handle("GET /passkeys/offer", p.signedIn(p.offerPasskey))
+	mux.Handle("POST /passkeys/start", p.signedIn(p.addPasskeyStart))
+	mux.Handle("POST /passkeys", p.signedIn(p.addPasskey))
+	mux.Handle("POST /passkeys/{id}/remove", p.signedIn(p.removePasskey))
 
 	mux.Handle("GET /{$}", p.signedIn(p.dashboard))
 	mux.Handle("GET /link", p.signedIn(p.linkForm))

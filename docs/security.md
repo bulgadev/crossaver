@@ -24,6 +24,7 @@ what it doesn't protect yet.
 | Sign-in browser secret | the browser that asked for a sign-in email, in a cookie | SHA-256 |
 | Sign-in code (6 digits) | the same email | SHA-256 salted with the browser secret |
 | Setup code | the server's log, until setup is done | SHA-256 |
+| Passkey | a person's device or password manager holds the private key | the public key only |
 | Device token (`tsv_...`) | one paired device | SHA-256 |
 | Poll secret | a device in the middle of pairing | SHA-256 |
 
@@ -66,6 +67,30 @@ email with a link and a six-digit code, both good once, for 15 minutes:
   anyone who has an account.
 - Emailed links use the configured `TRANSAVER_URL`, never the request's
   `Host` header, which an attacker could set to their own site.
+
+**Passkeys.** A passkey is a key pair made by the person's device; the
+server keeps only the public key, so a leaked database can't sign
+anyone in. The WebAuthn checks are done by
+[go-webauthn](https://github.com/go-webauthn/webauthn), a widely used
+library, rather than code of our own. What transaver adds:
+
+- Passkeys are tied to the domain in `TRANSAVER_URL`, and the browser
+  writes the page's origin into what the passkey signs. So a phishing
+  site that relays our challenge gets an answer the server rejects.
+- Every passkey must verify the user (fingerprint, face, PIN), since it
+  is the whole sign-in, not a second factor.
+- A sign-in names its passkey and its account (the user handle, 32
+  random bytes per account). Both must match what was stored when the
+  passkey was added.
+- Each challenge is answered once and expires after 5 minutes. They're
+  held in memory (at most 10,000 at a time, as starting a sign-in needs
+  no account), so restarting the server cancels sign-ins in progress.
+- A security key whose signature counter goes backwards has probably
+  been copied, and is refused. Synced passkeys don't count, so this
+  never affects them.
+- Removing a passkey on the Account page stops it working at once.
+  Email sign-in always keeps working, so losing a device never locks
+  anyone out.
 
 `transaver-server login-link` prints a sign-in link on the host, for
 servers without email and for owners locked out of theirs. Anyone who

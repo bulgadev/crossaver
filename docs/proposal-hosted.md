@@ -2,9 +2,13 @@
 
 Status: **agreed 2026-12-06, being built.** Decisions: Apache-2.0, the
 plain utility look ([design.md](design.md)), sign-in by email link,
-passkeys, and Google and GitHub, accounts first. Done so far: accounts,
-per-account blobs, email sign-in, first-run setup, the `/link` page
-(see [security.md](security.md#accounts-and-signing-in)). Based on [research/ux.md](research/ux.md),
+passkeys, and Google and GitHub, accounts first.
+
+Done so far: accounts, per-account blobs, email sign-in, first-run
+setup, the `/link` page, passkeys (see
+[security.md](security.md#accounts-and-signing-in)).
+
+Based on [research/ux.md](research/ux.md),
 [research/desktop.md](research/desktop.md) and
 [research/hosting.md](research/hosting.md).
 
@@ -36,7 +40,8 @@ account ─┬─ players (a person: "Ana", "Leo")
 ```
 
 - **Login**: email with a one-time link or code, Google or GitHub. A
-  passkey can be added afterwards and then becomes the default. No
+  passkey is offered right after an email sign-in; once added, the
+  browser suggests it in the email field, so signing in is one tap. No
   passwords.
 - **Self-host**: on the first visit to an empty server, you create the
   owner account. Registration is closed unless the owner opens it. The
@@ -165,7 +170,6 @@ Each step ships on its own and leaves the tree working.
 
 ## Open questions
 
-- Visual direction for the panel.
-- Login methods beyond email and passkeys (Discord? Google?).
+- Login methods beyond email, passkeys, Google and GitHub (Discord?).
 - Hosted domain and name. The product name must avoid Nintendo
   trademarks.

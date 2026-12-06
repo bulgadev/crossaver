@@ -124,4 +124,6 @@ WiiUPluginSystem, libmocha and libnotifications. Their terms still apply
 to the built `.wps`. Because this repository has the plugin's full source
 and build files, anyone can rebuild it against modified versions of those
 libraries, which is what the LGPL requires. libnx (ISC), wut (zlib) and
-htmx (0BSD) are permissive.
+htmx (0BSD) are permissive, as are the server's Go dependencies (templ,
+the modernc SQLite driver, go-webauthn and the modules they use: MIT,
+BSD and Apache-2.0).

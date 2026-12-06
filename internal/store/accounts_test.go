@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -344,5 +345,59 @@ func TestMigrateFromVersion1(t *testing.T) {
 	c := client{t, s, Profile{ID: 1}}
 	if got := c.plan(m).Action; got != syncrule.None {
 		t.Fatalf("device in sync before the upgrade: %s", got)
+	}
+}
+
+func TestPasskeys(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	ana, _ := account(t, s, "ana@example.com")
+	ben, _ := account(t, s, "ben@example.com")
+
+	h1, err := s.UserHandle(ctx, ana.ID)
+	if err != nil || len(h1) != 32 {
+		t.Fatalf("handle %x, %v", h1, err)
+	}
+	if h2, _ := s.UserHandle(ctx, ana.ID); !bytes.Equal(h1, h2) {
+		t.Fatal("the user handle changed")
+	}
+	if hb, _ := s.UserHandle(ctx, ben.ID); bytes.Equal(h1, hb) {
+		t.Fatal("two accounts share a user handle")
+	}
+	if a, err := s.AccountByUserHandle(ctx, h1); err != nil || a.ID != ana.ID {
+		t.Fatalf("by handle: %v, %v", a, err)
+	}
+	if _, err := s.AccountByUserHandle(ctx, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("empty handle: %v", err)
+	}
+
+	if err := s.AddPasskey(ctx, ana.ID, []byte("k1"), "Mac", []byte(`{"v":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddPasskey(ctx, ben.ID, []byte("k1"), "Mac", []byte(`{}`)); !errors.Is(err, ErrPasskeyExists) {
+		t.Fatalf("same credential id twice: %v", err)
+	}
+	k, err := s.PasskeyByID(ctx, []byte("k1"))
+	if err != nil || k.AccountID != ana.ID || k.LastUsedAt != nil {
+		t.Fatalf("by id: %+v, %v", k, err)
+	}
+	if err := s.UsePasskey(ctx, []byte("k1"), []byte(`{"v":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := s.Passkeys(ctx, ana.ID)
+	if len(keys) != 1 || string(keys[0].Credential) != `{"v":2}` || keys[0].LastUsedAt == nil {
+		t.Fatalf("after use: %+v", keys)
+	}
+	if keys, _ := s.Passkeys(ctx, ben.ID); len(keys) != 0 {
+		t.Fatalf("ben sees %v", keys)
+	}
+	if err := s.RemovePasskey(ctx, ben.ID, []byte("k1")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ben removed ana's passkey: %v", err)
+	}
+	if err := s.RemovePasskey(ctx, ana.ID, []byte("k1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PasskeyByID(ctx, []byte("k1")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("after removal: %v", err)
 	}
 }

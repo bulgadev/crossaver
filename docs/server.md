@@ -15,7 +15,7 @@ go build -o transaver-server ./cmd/transaver-server
 |---|---|---|
 | `-addr` | `TRANSAVER_ADDR` | `:8420` |
 | `-data` | `TRANSAVER_DATA` | `data` |
-| `-url` | `TRANSAVER_URL` | none. The address people reach the server at, such as `https://saves.example.com`, used in emailed links. Required when email is set up. |
+| `-url` | `TRANSAVER_URL` | none. The address people reach the server at, such as `https://saves.example.com`, used in emailed links and for passkeys. Required when email is set up. |
 | | `TRANSAVER_SMTP_URL` | none, so no email. `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`. See below. |
 | | `TRANSAVER_MAIL_FROM` | none. Required with `TRANSAVER_SMTP_URL`, e.g. `transaver <noreply@example.com>`. |
 | | `TRANSAVER_REGISTRATION` | `closed`. `open` lets anyone with an email address make an account, and needs email set up. |
@@ -70,6 +70,17 @@ connects with TLS. With `smtp://`, it requires STARTTLS, except to
 `localhost`, where a local relay can take mail in plain text. Characters
 like `@` in the user name or password go percent-encoded (`%40`).
 
+**Passkeys.** Once signed in, anyone can add a passkey on the Account
+page (and is offered one right after an email sign-in), then sign in
+with their device's fingerprint, face or screen lock. Browsers only
+allow passkeys on HTTPS pages or on `localhost`, and a passkey belongs to
+one domain, so the server offers them only when `TRANSAVER_URL` is an
+`https://` address, or `http://localhost:…`. A server reached as
+`http://192.168.1.20:8420` has no passkeys; put it behind a reverse
+proxy with HTTPS (see [security.md](security.md#not-covered-yet)) to get
+them. Changing the domain in `TRANSAVER_URL` later strands existing
+passkeys: they keep working only at the domain they were made on.
+
 **Registration.** Closed by default: the owner's account is the only one,
 and anyone else asking for a sign-in email gets a page that looks the
 same but no email. `TRANSAVER_REGISTRATION=open` is for running a public
@@ -106,7 +117,8 @@ existing device tokens keep working.
 
 | Table | Holds |
 |---|---|
-| `accounts` | email, whether it's the owner |
+| `accounts` | email, whether it's the owner, the passkey user handle |
+| `passkeys` | per account: credential id, public key and counter (as JSON), a name, when added and last used |
 | `sessions` | signed-in browsers: token hash, expiry |
 | `login_tokens` | sign-in emails in flight: link hash, code hash, attempts |
 | `players` | people, per account. Every account starts with one. |
@@ -130,8 +142,12 @@ templ components rendered on the server, with htmx for the parts that
 update in place. There's no build step for the browser: htmx is vendored
 in `internal/server/static`.
 
-- **Sign in**: `/setup`, `/login`, `/login/code` and `/login/verify`.
-  See [security.md](security.md#accounts-and-signing-in).
+- **Sign in**: `/setup`, `/login`, `/login/code`, `/login/verify` and
+  `/login/passkey`. See [security.md](security.md#accounts-and-signing-in).
+- **Account** (`/account`): the email address, and passkeys to add or
+  remove. The passkey buttons are run by `static/passkeys.js`, the
+  panel's only script besides htmx; the server renders them hidden, and
+  the script shows them only in browsers that support passkeys.
 - **Dashboard**: open conflicts first, then every line with its player,
   latest snapshot and the device it came from.
 - **Link a device** (`/link`): approves a device's code. With

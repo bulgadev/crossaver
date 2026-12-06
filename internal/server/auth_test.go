@@ -52,11 +52,20 @@ func (o *outbox) last(t *testing.T, to string) string {
 type site struct {
 	t     *testing.T
 	srv   *httptest.Server
+	url   string // the server's address as browsers use it
 	store *store.Store
 	mail  *outbox
 }
 
-func newSite(t *testing.T, registration bool) *site {
+// newSite starts a server at http://127.0.0.1:port. Browsers don't allow
+// passkeys at an IP address, so it has none.
+func newSite(t *testing.T, registration bool) *site { return startSite(t, registration, false) }
+
+// newPasskeySite starts a server at http://localhost:port, where browsers
+// allow passkeys over plain HTTP.
+func newPasskeySite(t *testing.T) *site { return startSite(t, false, true) }
+
+func startSite(t *testing.T, registration, localhost bool) *site {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "db"))
@@ -70,9 +79,13 @@ func newSite(t *testing.T, registration bool) *site {
 	// exists once the server does.
 	var h http.Handler
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
+	s.url = s.srv.URL
+	if localhost {
+		s.url = strings.Replace(s.url, "127.0.0.1", "localhost", 1)
+	}
 	h = Handler(Config{
 		Store: st, Blobs: blobs, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		BaseURL: s.srv.URL, Mail: box, Registration: registration,
+		BaseURL: s.url, Mail: box, Registration: registration,
 	})
 	t.Cleanup(func() { s.srv.Close(); st.Close() })
 	return s
@@ -89,7 +102,7 @@ func (s *site) browser() *http.Client {
 
 func (s *site) get(c *http.Client, path string) (*http.Response, string) {
 	s.t.Helper()
-	resp, err := c.Get(s.srv.URL + path)
+	resp, err := c.Get(s.url + path)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -100,9 +113,9 @@ func (s *site) get(c *http.Client, path string) (*http.Response, string) {
 
 func (s *site) post(c *http.Client, path string, form url.Values) (*http.Response, string) {
 	s.t.Helper()
-	req, _ := http.NewRequest("POST", s.srv.URL+path, strings.NewReader(form.Encode()))
+	req, _ := http.NewRequest("POST", s.url+path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Origin", s.srv.URL)
+	req.Header.Set("Origin", s.url)
 	resp, err := c.Do(req)
 	if err != nil {
 		s.t.Fatal(err)

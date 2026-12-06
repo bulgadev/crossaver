@@ -17,9 +17,9 @@ plugin builds and is untested on hardware.
   `internal/syncrule` or `internal/store/sync.go`.
 - [approach-options.md](approach-options.md): the decisions made before
   any code, and why.
-- [proposal-hosted.md](proposal-hosted.md): **under discussion.** The plan
-  for a hosted service, a web panel that works as a full client, desktop
-  agents on all three OSes, and a public API.
+- [proposal-hosted.md](proposal-hosted.md): **agreed, being built.** The
+  plan for a hosted service, a web panel that works as a full client,
+  desktop agents on all three OSes, and a public API.
 
 ## Reference
 
@@ -28,8 +28,9 @@ plugin builds and is untested on hardware.
 
 - [protocol.md](protocol.md): the device API, the manifest's canonical
   form, error codes.
-- [security.md](security.md): credentials, pairing, path safety,
-  integrity, and what isn't covered yet.
+- [security.md](security.md): accounts and signing in (email, passkeys),
+  credentials, pairing, path safety, integrity, and what isn't covered
+  yet.
 
 ## Pieces
 

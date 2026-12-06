@@ -14,6 +14,7 @@ templ page(title string, nav string) {
 			<title>{ title } · transaver</title>
 			<link rel="stylesheet" href="/static/style.css"/>
 			<script src="/static/htmx.min.js" defer></script>
+			<script src="/static/passkeys.js" defer></script>
 		</head>
 		<body hx-boost="true">
 			<header class="top">
@@ -22,6 +23,7 @@ templ page(title string, nav string) {
 					<nav>
 						<a href="/" class={ templ.KV("on", nav == "saves") }>Saves</a>
 						<a href="/devices" class={ templ.KV("on", nav == "devices") }>Devices</a>
+						<a href="/account" class={ templ.KV("on", nav == "account") }>Account</a>
 						<form method="post" action="/logout"><button class="link">Sign out</button></form>
 					</nav>
 				}
@@ -54,7 +56,7 @@ templ setupPage(code, email, problem string) {
 	}
 }
 
-templ loginPage(canEmail bool, email, next, problem string) {
+templ loginPage(passkeys, canEmail bool, email, next, problem string) {
 	@page("Sign in", "") {
 		<section class="card narrow">
 			<h1>Sign in</h1>
@@ -65,10 +67,29 @@ templ loginPage(canEmail bool, email, next, problem string) {
 				<form method="post" action="/login" hx-boost="false">
 					<input type="hidden" name="next" value={ next }/>
 					<label for="email">Email address</label>
-					<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus/>
+					if passkeys {
+						<input id="email" type="email" name="email" value={ email } autocomplete="email webauthn" required autofocus/>
+					} else {
+						<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus/>
+					}
 					<button>Email me a sign-in link</button>
 				</form>
+				if passkeys {
+					<div class="passkey-alt" data-passkey-only hidden>
+						<button type="button" class="ghost" data-passkey="signin" data-next={ next }>Sign in with a passkey</button>
+						<p class="error" data-passkey-status hidden></p>
+					</div>
+				}
 			} else {
+				// Without email, a passkey is the everyday way in, so it
+				// comes first, and the command line is the fallback.
+				if passkeys {
+					<div data-passkey-only hidden>
+						<button type="button" class="wide" data-passkey="signin" data-next={ next }>Sign in with a passkey</button>
+						<p class="error" data-passkey-status hidden></p>
+						<h2 class="then">No passkey on this device?</h2>
+					</div>
+				}
 				<p>This server can't send email, so sign-in links come from the server itself. On the machine that runs it, run:</p>
 				<pre>transaver-server login-link</pre>
 				<p class="muted">It prints a link that signs you in once. With Docker, put <code>docker exec &lt;container&gt;</code> in front.</p>
@@ -379,6 +400,72 @@ templ messagePage(title, message string) {
 			<h1>{ title }</h1>
 			<p>{ message }</p>
 			<p><a href="/">Back</a></p>
+		</section>
+	}
+}
+
+templ accountPage(a store.Account, keys []store.Passkey, canAdd bool) {
+	@page("Account", "account") {
+		<h1>Account</h1>
+		<section class="card">
+			<h2>Email</h2>
+			<p>{ a.Email }</p>
+			<p class="muted small">Sign-in links and codes are sent here.</p>
+		</section>
+		<section class="card">
+			<h2>Passkeys</h2>
+			<p class="muted">A passkey signs you in with your device's fingerprint, face or screen lock, so there's no email to wait for. Your email keeps working too.</p>
+			if len(keys) > 0 {
+				<table>
+					<tr><th>Device</th><th>Added</th><th>Last used</th><th></th></tr>
+					for _, k := range keys {
+						<tr>
+							<td>{ k.Name }</td>
+							<td><time datetime={ k.CreatedAt.UTC().Format("2006-01-02T15:04:05Z") } title={ k.CreatedAt.Format("2 Jan 2006 15:04") }>{ k.CreatedAt.Format("2 Jan 2006") }</time></td>
+							<td>
+								if k.LastUsedAt != nil {
+									<time datetime={ k.LastUsedAt.UTC().Format("2006-01-02T15:04:05Z") } title={ k.LastUsedAt.Format("2 Jan 2006 15:04") }>{ ago(*k.LastUsedAt) }</time>
+								} else {
+									<span class="muted">never</span>
+								}
+							</td>
+							<td class="num">
+								<form method="post" action={ templ.SafeURL("/passkeys/" + passkeyPathID(k) + "/remove") } class="inline">
+									<button class="small ghost">Remove</button>
+								</form>
+							</td>
+						</tr>
+					}
+				</table>
+			}
+			if canAdd {
+				<div data-passkey-only hidden>
+					<button type="button" data-passkey="add">Add a passkey</button>
+					<p class="error" data-passkey-status hidden></p>
+				</div>
+				<p class="muted small" data-passkey-missing>This browser can't make passkeys.</p>
+			} else {
+				<p class="muted small">Passkeys only work when this server is reached over HTTPS at a fixed address. Whoever runs it can set one with <code>TRANSAVER_URL</code>.</p>
+			}
+		</section>
+	}
+}
+
+templ passkeyOfferPage(canEmail bool, next string) {
+	@page("Sign in faster", "") {
+		<section class="card narrow" data-passkey-offer={ next }>
+			<h1>Sign in faster next time</h1>
+			if canEmail {
+				<p>Add a passkey and you'll sign in with this device's fingerprint, face or screen lock instead of waiting for an email.</p>
+			} else {
+				<p>Add a passkey and you'll sign in with this device's fingerprint, face or screen lock, with no command to run on the server.</p>
+			}
+			<div data-passkey-only hidden>
+				<button type="button" data-passkey="add" data-next={ next }>Add a passkey</button>
+				<p class="error" data-passkey-status hidden></p>
+			</div>
+			<p><a href={ templ.SafeURL(next) }>Not now</a></p>
+			<p class="muted small">You can add one later on the Account page.</p>
 		</section>
 	}
 }

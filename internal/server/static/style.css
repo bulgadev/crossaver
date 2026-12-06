@@ -172,3 +172,9 @@ table.profiles td:last-child { text-align: right; }
 }
 
 table.history td.actions > * + * { margin-left: 0.3rem; }
+
+.passkey-alt { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.passkey-alt button { width: 100%; }
+button.wide { width: 100%; }
+h2.then { margin-top: 1.4rem; font-size: 0.95rem; }
+.card > table { margin-bottom: 0.9rem; }
