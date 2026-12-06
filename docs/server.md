@@ -166,6 +166,11 @@ binary embeds `time/tzdata`, since the Docker image has no zoneinfo).
 `passkeys.js` runs the passkey buttons, which the server renders hidden
 and the script shows only in browsers that support passkeys.
 
+The panel is an installable web app: `manifest.webmanifest` and the
+icons (drawn in `icon.svg`, with PNGs at the sizes phones ask for) let
+"Add to Home Screen" or "Install" open it in its own window. There's no
+service worker, since the panel needs the server anyway.
+
 The screens follow [design.md](design.md):
 
 - **Sign in**: `/setup`, `/login`, `/login/code`, `/login/verify`,
