@@ -34,7 +34,7 @@ func newTestServer(t *testing.T) *testServer {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ts := httptest.NewServer(server.Handler(server.Config{Store: st, Blobs: blobs, Log: quiet}))
 	t.Cleanup(func() { ts.Close(); st.Close() })
-	me, _ := st.CreatePlayer(context.Background(), "me")
+	me := firstPlayer(t, st)
 	return &testServer{t: t, url: ts.URL, store: st, me: me}
 }
 
@@ -47,7 +47,7 @@ func (s *testServer) agentFor(e Emulator) *Agent {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	s.store.ApprovePairing(ctx, start.Code)
+	s.store.ApprovePairing(ctx, s.me.AccountID, start.Code)
 	poll, err := client.PollPair(ctx, s.url, start.PollSecret)
 	if err != nil {
 		s.t.Fatal(err)
@@ -60,9 +60,9 @@ func (s *testServer) agentFor(e Emulator) *Agent {
 		processes: func() (map[string]bool, error) { return map[string]bool{}, nil },
 	}
 	a.Pass(ctx)
-	profiles, _ := s.store.Profiles(ctx, poll.DeviceID)
+	profiles, _ := s.store.Profiles(ctx, s.me.AccountID, poll.DeviceID)
 	for _, p := range profiles {
-		s.store.BindProfile(ctx, p.ID, &s.me.ID)
+		s.store.BindProfile(ctx, s.me.AccountID, p.ID, &s.me.ID)
 	}
 	return a
 }
@@ -169,4 +169,19 @@ func TestRunningEmulatorIsLeftAlone(t *testing.T) {
 	if err != nil || len(results) != 0 || len(skipped) != 1 {
 		t.Fatalf("results %v skipped %v err %v", results, skipped, err)
 	}
+}
+
+// firstPlayer makes an account and returns the player it starts with.
+func firstPlayer(t *testing.T, st *store.Store) store.Player {
+	t.Helper()
+	ctx := context.Background()
+	a, err := st.CreateAccount(ctx, "me@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	players, err := st.Players(ctx, a.ID)
+	if err != nil || len(players) == 0 {
+		t.Fatalf("players: %v, %v", players, err)
+	}
+	return players[0]
 }

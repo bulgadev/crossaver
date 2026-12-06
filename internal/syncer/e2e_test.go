@@ -44,10 +44,7 @@ func newWorld(t *testing.T) *world {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ts := httptest.NewServer(server.Handler(server.Config{Store: st, Blobs: blobs, Log: log, Version: "test"}))
 	t.Cleanup(func() { ts.Close(); st.Close() })
-	me, err := st.CreatePlayer(context.Background(), "me")
-	if err != nil {
-		t.Fatal(err)
-	}
+	me := firstPlayer(t, st)
 	return &world{t: t, store: st, url: ts.URL, me: me}
 }
 
@@ -66,7 +63,7 @@ func (w *world) pairDevice(name string) *device {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if err := w.store.ApprovePairing(ctx, start.Code); err != nil {
+	if err := w.store.ApprovePairing(ctx, w.me.AccountID, start.Code); err != nil {
 		w.t.Fatal(err)
 	}
 	poll, err := client.PollPair(ctx, w.url, start.PollSecret)
@@ -77,8 +74,8 @@ func (w *world) pairDevice(name string) *device {
 	if _, err := authed.Profiles(ctx, []protocol.Profile{{ID: "user0", Label: name + " user"}}); err != nil {
 		w.t.Fatal(err)
 	}
-	profiles, _ := w.store.Profiles(ctx, poll.DeviceID)
-	if err := w.store.BindProfile(ctx, profiles[0].ID, &w.me.ID); err != nil {
+	profiles, _ := w.store.Profiles(ctx, w.me.AccountID, poll.DeviceID)
+	if err := w.store.BindProfile(ctx, w.me.AccountID, profiles[0].ID, &w.me.ID); err != nil {
 		w.t.Fatal(err)
 	}
 
@@ -171,11 +168,11 @@ func TestConflictKeepsBothAndWaits(t *testing.T) {
 		t.Fatalf("pc while waiting: %+v, has %q", out, pc.read("progress.bin"))
 	}
 
-	conflicts, err := w.store.OpenConflicts(ctx, 0)
+	conflicts, err := w.store.OpenConflicts(ctx, w.me.AccountID, 0)
 	if err != nil || len(conflicts) != 1 {
 		t.Fatalf("conflicts: %v %v", conflicts, err)
 	}
-	if _, err := w.store.ResolveConflict(ctx, conflicts[0].ID, true); err != nil {
+	if _, err := w.store.ResolveConflict(ctx, w.me.AccountID, conflicts[0].ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if out := sw.sync(); out.Action != "pull" || sw.read("progress.bin") != "pc went right" {
@@ -194,4 +191,19 @@ func TestUnboundProfileSyncsNothing(t *testing.T) {
 	if err != nil || out.Action != "unbound" {
 		t.Fatalf("%+v %v", out, err)
 	}
+}
+
+// firstPlayer makes an account and returns the player it starts with.
+func firstPlayer(t *testing.T, st *store.Store) store.Player {
+	t.Helper()
+	ctx := context.Background()
+	a, err := st.CreateAccount(ctx, "me@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	players, err := st.Players(ctx, a.ID)
+	if err != nil || len(players) == 0 {
+		t.Fatalf("players: %v, %v", players, err)
+	}
+	return players[0]
 }

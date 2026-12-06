@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bulgadev/transaver/internal/blobstore"
+	"github.com/bulgadev/transaver/internal/mail"
 	"github.com/bulgadev/transaver/internal/store"
 )
 
@@ -15,6 +16,17 @@ type Config struct {
 	Blobs   *blobstore.Store
 	Log     *slog.Logger
 	Version string
+
+	// BaseURL is the address people reach the server at, without a
+	// trailing slash, such as "https://saves.example.com". Links in emails
+	// use it; it must be set when Mail is.
+	BaseURL string
+	// Mail sends sign-in emails. Nil means the server can't send email,
+	// and people sign in with links from "transaver-server login-link".
+	Mail mail.Sender
+	// Registration lets anyone with an email address create an account.
+	// Off, only the owner and accounts that already exist can sign in.
+	Registration bool
 }
 
 // Handler returns the server's full HTTP handler: the device API and the

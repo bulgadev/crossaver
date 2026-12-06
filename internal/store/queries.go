@@ -28,12 +28,16 @@ func (l Line) DisplayTitle() string {
 }
 
 const lineSelect = `
-	SELECT l.id, l.player_id, pl.name, l.game_id, g.title, l.head_id,
+	SELECT l.id, l.player_id, pl.name, l.game_id, l.title, l.head_id,
 		(SELECT COUNT(*) FROM snapshots s WHERE s.line_id = l.id),
 		(SELECT COUNT(*) FROM conflicts c WHERE c.line_id = l.id AND c.resolved_at IS NULL)
 	FROM lines l
-	JOIN players pl ON pl.id = l.player_id
-	JOIN games g ON g.id = l.game_id`
+	JOIN players pl ON pl.id = l.player_id`
+
+// accountLines selects the ids of an account's lines; queries use it to
+// keep one account from reaching another's data by guessing ids.
+const accountLines = `
+	SELECT l.id FROM lines l JOIN players pl ON pl.id = l.player_id WHERE pl.account_id = ?`
 
 func (s *Store) scanLines(ctx context.Context, rows *sql.Rows) ([]Line, error) {
 	defer rows.Close()
@@ -66,19 +70,21 @@ func (s *Store) scanLines(ctx context.Context, rows *sql.Rows) ([]Line, error) {
 	return out, nil
 }
 
-// Lines lists every line, conflicts first, then most recently changed.
-func (s *Store) Lines(ctx context.Context) ([]Line, error) {
+// Lines lists an account's lines, conflicts first, then most recently
+// changed.
+func (s *Store) Lines(ctx context.Context, accountID int64) ([]Line, error) {
 	rows, err := s.db.QueryContext(ctx, lineSelect+`
-		ORDER BY 8 DESC, (SELECT created_at FROM snapshots WHERE id = l.head_id) DESC, l.id`)
+		WHERE pl.account_id = ?
+		ORDER BY 8 DESC, (SELECT created_at FROM snapshots WHERE id = l.head_id) DESC, l.id`, accountID)
 	if err != nil {
 		return nil, err
 	}
 	return s.scanLines(ctx, rows)
 }
 
-// LineByID loads one line.
-func (s *Store) LineByID(ctx context.Context, id int64) (Line, error) {
-	rows, err := s.db.QueryContext(ctx, lineSelect+" WHERE l.id = ?", id)
+// LineByID loads one of an account's lines.
+func (s *Store) LineByID(ctx context.Context, accountID, id int64) (Line, error) {
+	rows, err := s.db.QueryContext(ctx, lineSelect+" WHERE l.id = ? AND pl.account_id = ?", id, accountID)
 	if err != nil {
 		return Line{}, err
 	}
@@ -92,10 +98,11 @@ func (s *Store) LineByID(ctx context.Context, id int64) (Line, error) {
 	return lines[0], nil
 }
 
-// History lists a line's snapshots, newest first.
-func (s *Store) History(ctx context.Context, lineID int64) ([]Snapshot, error) {
+// History lists the snapshots of one of an account's lines, newest first.
+func (s *Store) History(ctx context.Context, accountID, lineID int64) ([]Snapshot, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT "+snapshotColumns+snapshotJoins+" WHERE s.line_id = ? ORDER BY s.id DESC", lineID)
+		"SELECT "+snapshotColumns+snapshotJoins+" WHERE s.line_id = ? AND s.line_id IN ("+accountLines+") ORDER BY s.id DESC",
+		lineID, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -122,15 +129,16 @@ type Conflict struct {
 	OpenedAt     time.Time
 }
 
-// OpenConflicts lists a line's unresolved conflicts (lineID 0 = all lines).
-func (s *Store) OpenConflicts(ctx context.Context, lineID int64) ([]Conflict, error) {
+// OpenConflicts lists an account's unresolved conflicts on one line
+// (lineID 0 = all its lines).
+func (s *Store) OpenConflicts(ctx context.Context, accountID, lineID int64) ([]Conflict, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.line_id, c.profile_id, p.label, d.name, c.branch_id, c.opened_at
 		FROM conflicts c
 		JOIN profiles p ON p.id = c.profile_id
 		JOIN devices d ON d.id = p.device_id
-		WHERE c.resolved_at IS NULL AND (? = 0 OR c.line_id = ?)
-		ORDER BY c.opened_at`, lineID, lineID)
+		WHERE c.resolved_at IS NULL AND (? = 0 OR c.line_id = ?) AND c.line_id IN (`+accountLines+`)
+		ORDER BY c.opened_at`, lineID, lineID, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -162,12 +170,15 @@ func (s *Store) OpenConflicts(ctx context.Context, lineID int64) ([]Conflict, er
 	return out, nil
 }
 
-// SetPinned pins or unpins a snapshot. Pinned snapshots are never pruned.
-func (s *Store) SetPinned(ctx context.Context, snapshotID int64, pinned bool, note string) error {
+// SetPinned pins or unpins one of an account's snapshots. Pinned
+// snapshots are never pruned.
+func (s *Store) SetPinned(ctx context.Context, accountID, snapshotID int64, pinned bool, note string) error {
 	if len(note) > 200 {
 		note = note[:200]
 	}
-	res, err := s.db.ExecContext(ctx, "UPDATE snapshots SET pinned = ?, note = ? WHERE id = ?", pinned, note, snapshotID)
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE snapshots SET pinned = ?, note = ? WHERE id = ? AND line_id IN ("+accountLines+")",
+		pinned, note, snapshotID, accountID)
 	if err != nil {
 		return err
 	}

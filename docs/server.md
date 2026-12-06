@@ -15,6 +15,10 @@ go build -o transaver-server ./cmd/transaver-server
 |---|---|---|
 | `-addr` | `TRANSAVER_ADDR` | `:8420` |
 | `-data` | `TRANSAVER_DATA` | `data` |
+| `-url` | `TRANSAVER_URL` | none. The address people reach the server at, such as `https://saves.example.com`, used in emailed links. Required when email is set up. |
+| | `TRANSAVER_SMTP_URL` | none, so no email. `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`. See below. |
+| | `TRANSAVER_MAIL_FROM` | none. Required with `TRANSAVER_SMTP_URL`, e.g. `transaver <noreply@example.com>`. |
+| | `TRANSAVER_REGISTRATION` | `closed`. `open` lets anyone with an email address make an account, and needs email set up. |
 | `-debug` | `TRANSAVER_DEBUG` | off (logs every request when on) |
 
 Or with Docker, using the `Dockerfile` at the root of the repository:
@@ -29,9 +33,47 @@ The image runs as the distroless `nonroot` user (uid 65532). A named
 volume gets the right ownership automatically. If you bind-mount a host
 folder instead, make it writable by uid 65532.
 
-On first start it prints the admin token once. That token logs you into
-the panel. If you lose it, stop the server and run
-`transaver-server reset-admin-token -data ...`.
+## First start and signing in
+
+A server with no owner prints a setup link in its log each time it
+starts:
+
+```
+  This server has no owner yet. To create the owner account, open:
+
+    http://<this server>:8420/setup?code=7PSG-J8SX
+```
+
+Opening it creates the owner account: you enter your email address, and
+you're signed in. The code in the link is what stops anyone else on the
+network from claiming the server first. It's new on every start and
+stops working once setup is done.
+
+After that, people sign in with their email address. The server emails a
+link and a six-digit code (details in [security.md](security.md#accounts-and-signing-in)).
+
+**Without email.** Leave `TRANSAVER_SMTP_URL` unset and the sign-in page
+explains that links come from the server instead. On the host, run:
+
+```sh
+transaver-server login-link -data /var/lib/transaver            # the owner
+transaver-server login-link -data /var/lib/transaver ana@example.com
+docker exec transaver /transaver-server login-link              # Docker
+```
+
+It prints a link that signs that account in once, within 15 minutes. It
+is also the way back in if you lose access to your email.
+
+**Email.** Any SMTP provider works. With
+`TRANSAVER_SMTP_URL=smtps://user:pass@smtp.example.com`, the server
+connects with TLS. With `smtp://`, it requires STARTTLS, except to
+`localhost`, where a local relay can take mail in plain text. Characters
+like `@` in the user name or password go percent-encoded (`%40`).
+
+**Registration.** Closed by default: the owner's account is the only one,
+and anyone else asking for a sign-in email gets a page that looks the
+same but no email. `TRANSAVER_REGISTRATION=open` is for running a public
+server: any address that receives the email gets a new account.
 
 See [security.md](security.md) before exposing it beyond your home
 network: the server itself doesn't do TLS.
@@ -51,21 +93,32 @@ runs is safe.
 
 ## Database
 
-The schema is `internal/store/schema.sql`. Its version is in
-`PRAGMA user_version`, and the server migrates it on start.
+The schema starts at `internal/store/schema.sql` (version 1), and each
+later version is a `migrate_vN.sql` on top of it. The version is in
+`PRAGMA user_version`. The server migrates on start, one version at a
+time, each in its own transaction with a foreign key check before it
+commits. A fresh database runs every step, so every test run exercises
+the migrations.
+
+Upgrading from version 1 (before accounts) puts everything in one owner
+account with no email. The setup link then claims that account, and
+existing device tokens keep working.
 
 | Table | Holds |
 |---|---|
-| `players` | people |
-| `devices` | paired devices: name, kind, token hash, last seen, revoked |
-| `pairings` | pairing requests in flight |
+| `accounts` | email, whether it's the owner |
+| `sessions` | signed-in browsers: token hash, expiry |
+| `login_tokens` | sign-in emails in flight: link hash, code hash, attempts |
+| `players` | people, per account. Every account starts with one. |
+| `devices` | paired devices: account, name, kind, token hash, last seen, revoked |
+| `pairings` | pairing requests in flight, and the account that approved each |
 | `profiles` | a device's local profiles, and the player each is bound to |
-| `games` | game ids and titles |
-| `lines` | one per (player, game), with its head |
+| `lines` | one per (player, game), with the game's title and the head |
 | `snapshots` | manifest (canonical text), content hash, size, parent, merge parent, the profile that made it, pinned, note |
 | `bases` | per (profile, line): the snapshot that profile last synced |
 | `conflicts` | open and resolved conflicts. At most one open per (line, profile). |
-| `settings` | the admin token hash |
+| `account_blobs` | which account may read which blob |
+| `settings` | the setup code's hash, until setup is done |
 
 The database runs with a single connection. Every write is a short
 `BEGIN IMMEDIATE` transaction, so the sync rule always sees a consistent
@@ -77,16 +130,19 @@ templ components rendered on the server, with htmx for the parts that
 update in place. There's no build step for the browser: htmx is vendored
 in `internal/server/static`.
 
+- **Sign in**: `/setup`, `/login`, `/login/code` and `/login/verify`.
+  See [security.md](security.md#accounts-and-signing-in).
 - **Dashboard**: open conflicts first, then every line with its player,
-  latest snapshot and the device it came from. A pairing box at the top
-  refreshes every 3 seconds, so a code shows up while you're looking at
-  the console. You can also type the code in by hand.
+  latest snapshot and the device it came from.
+- **Link a device** (`/link`): approves a device's code. With
+  `?code=K7QM-3XRA`, the page names the device and only asks for a
+  click.
 - **Line**: the history as a graph. Lane 0 is the head's ancestry, and
   branches from conflicts get their own lanes. Snapshots can be
   downloaded as a zip, pinned or restored. Open conflicts show both sides
   with a button to keep each.
 - **Devices**: paired devices, each with its profiles and a player picker
-  per profile, plus a revoke button.
+  per profile, plus an unlink button.
 
 The templates are in `internal/server/panel.templ`. After editing it, run
 `templ generate`; the generated `panel_templ.go` is committed, so a plain

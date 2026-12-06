@@ -52,6 +52,22 @@ func TestPutRejectsWrongContent(t *testing.T) {
 	}
 }
 
+// A second upload of a stored blob must still carry the right bytes: the
+// server treats a correct upload as proof of having the content.
+func TestPutOfStoredBlobIsChecked(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	h := hashOf("stored")
+	if err := s.Put(h, strings.NewReader("stored"), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(h, strings.NewReader(""), 1<<20); !errors.Is(err, ErrHashMismatch) {
+		t.Fatalf("empty re-upload: %v", err)
+	}
+	if err := s.Put(h, strings.NewReader("stored and more"), 6); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("oversized re-upload: %v", err)
+	}
+}
+
 func TestPutLimit(t *testing.T) {
 	s, _ := Open(t.TempDir())
 	body := strings.Repeat("x", 100)

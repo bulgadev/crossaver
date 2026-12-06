@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -22,8 +21,6 @@ import (
 //go:embed static
 var staticFiles embed.FS
 
-const adminCookie = "transaver_admin"
-
 type panel struct {
 	Config
 }
@@ -33,52 +30,28 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	static, _ := fs.Sub(staticFiles, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 
+	mux.HandleFunc("GET /setup", p.setupForm)
+	mux.HandleFunc("POST /setup", p.setup)
 	mux.HandleFunc("GET /login", p.loginForm)
 	mux.HandleFunc("POST /login", p.login)
-	mux.Handle("POST /logout", p.admin(p.logout))
+	mux.HandleFunc("GET /login/code", p.codeForm)
+	mux.HandleFunc("POST /login/code", p.code)
+	mux.HandleFunc("GET /login/verify", p.verifyForm)
+	mux.HandleFunc("POST /login/verify", p.verify)
+	mux.Handle("POST /logout", p.signedIn(p.logout))
 
-	mux.Handle("GET /{$}", p.admin(p.dashboard))
-	mux.Handle("GET /pairings", p.admin(p.pairings))
-	mux.Handle("POST /pairings/approve", p.admin(p.approve))
-	mux.Handle("GET /lines/{id}", p.admin(p.line))
-	mux.Handle("POST /conflicts/{id}/resolve", p.admin(p.resolve))
-	mux.Handle("POST /snapshots/{id}/restore", p.admin(p.restore))
-	mux.Handle("POST /snapshots/{id}/pin", p.admin(p.pin))
-	mux.Handle("GET /snapshots/{id}/download", p.admin(p.download))
-	mux.Handle("GET /devices", p.admin(p.devices))
-	mux.Handle("POST /devices/{id}/revoke", p.admin(p.revoke))
-	mux.Handle("POST /profiles/{id}/bind", p.admin(p.bind))
-	mux.Handle("POST /players", p.admin(p.addPlayer))
-}
-
-// admin requires the admin cookie, and for writes, a same-origin request.
-// The cookie is SameSite=Strict, so the origin check is a second lock on
-// the same door.
-func (p *panel) admin(next http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(adminCookie)
-		if err != nil || !p.Store.CheckAdminToken(r.Context(), c.Value) {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
-		if r.Method != http.MethodGet && !sameOrigin(r) {
-			http.Error(w, "cross-origin request refused", http.StatusForbidden)
-			return
-		}
-		next(w, r)
-	})
-}
-
-func sameOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		origin = r.Header.Get("Referer")
-	}
-	if origin == "" {
-		return true // not a browser, or a browser that sends neither
-	}
-	u, err := url.Parse(origin)
-	return err == nil && u.Host == r.Host
+	mux.Handle("GET /{$}", p.signedIn(p.dashboard))
+	mux.Handle("GET /link", p.signedIn(p.linkForm))
+	mux.Handle("POST /link", p.signedIn(p.link))
+	mux.Handle("GET /lines/{id}", p.signedIn(p.line))
+	mux.Handle("POST /conflicts/{id}/resolve", p.signedIn(p.resolve))
+	mux.Handle("POST /snapshots/{id}/restore", p.signedIn(p.restore))
+	mux.Handle("POST /snapshots/{id}/pin", p.signedIn(p.pin))
+	mux.Handle("GET /snapshots/{id}/download", p.signedIn(p.download))
+	mux.Handle("GET /devices", p.signedIn(p.devices))
+	mux.Handle("POST /devices/{id}/revoke", p.signedIn(p.revoke))
+	mux.Handle("POST /profiles/{id}/bind", p.signedIn(p.bind))
+	mux.Handle("POST /players", p.signedIn(p.addPlayer))
 }
 
 func (p *panel) render(w http.ResponseWriter, r *http.Request, c templ.Component) {
@@ -91,12 +64,12 @@ func (p *panel) render(w http.ResponseWriter, r *http.Request, c templ.Component
 func (p *panel) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, store.ErrNotFound) {
 		w.WriteHeader(http.StatusNotFound)
-		p.render(w, r, messagePage("Not found", "That item does not exist, or it was already handled."))
+		p.render(w, r, messagePage("Not found", "That doesn't exist, or it was already dealt with."))
 		return
 	}
 	p.Log.Error("panel", "path", r.URL.Path, "error", err)
 	w.WriteHeader(http.StatusInternalServerError)
-	p.render(w, r, messagePage("Something went wrong", "The server log has the details."))
+	p.render(w, r, messagePage("Something went wrong", "The server's log has the details."))
 }
 
 func pathID(r *http.Request) (int64, error) {
@@ -107,40 +80,13 @@ func pathID(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-func (p *panel) loginForm(w http.ResponseWriter, r *http.Request) {
-	p.render(w, r, loginPage(false))
-}
-
-func (p *panel) login(w http.ResponseWriter, r *http.Request) {
-	token := strings.TrimSpace(r.FormValue("token"))
-	if !p.Store.CheckAdminToken(r.Context(), token) {
-		// Slow down guessing. Tokens are 256-bit, so this is courtesy, not
-		// the defence.
-		time.Sleep(500 * time.Millisecond)
-		w.WriteHeader(http.StatusUnauthorized)
-		p.render(w, r, loginPage(true))
-		return
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name: adminCookie, Value: token, Path: "/",
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil,
-		MaxAge: 30 * 24 * 3600,
-	})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
-func (p *panel) logout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: "", Path: "/", MaxAge: -1})
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
-}
-
-func (p *panel) dashboard(w http.ResponseWriter, r *http.Request) {
-	lines, err := p.Store.Lines(r.Context())
+func (p *panel) dashboard(w http.ResponseWriter, r *http.Request, a store.Account) {
+	lines, err := p.Store.Lines(r.Context(), a.ID)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	conflicts, err := p.Store.OpenConflicts(r.Context(), 0)
+	conflicts, err := p.Store.OpenConflicts(r.Context(), a.ID, 0)
 	if err != nil {
 		p.fail(w, r, err)
 		return
@@ -148,48 +94,24 @@ func (p *panel) dashboard(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, dashboardPage(lines, conflicts))
 }
 
-func (p *panel) pairings(w http.ResponseWriter, r *http.Request) {
-	pending, err := p.Store.PendingPairings(r.Context())
-	if err != nil {
-		p.fail(w, r, err)
-		return
-	}
-	p.render(w, r, pairingsBox(pending))
-}
-
-func (p *panel) approve(w http.ResponseWriter, r *http.Request) {
-	err := p.Store.ApprovePairing(r.Context(), r.FormValue("code"))
-	if errors.Is(err, store.ErrNotFound) {
-		w.WriteHeader(http.StatusNotFound)
-		p.render(w, r, messagePage("Code not found",
-			"That code is wrong or expired. Codes last ten minutes; start pairing again on the device."))
-		return
-	}
-	if err != nil {
-		p.fail(w, r, err)
-		return
-	}
-	http.Redirect(w, r, "/devices", http.StatusSeeOther)
-}
-
-func (p *panel) line(w http.ResponseWriter, r *http.Request) {
+func (p *panel) line(w http.ResponseWriter, r *http.Request, a store.Account) {
 	id, err := pathID(r)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
 	ctx := r.Context()
-	l, err := p.Store.LineByID(ctx, id)
+	l, err := p.Store.LineByID(ctx, a.ID, id)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	conflicts, err := p.Store.OpenConflicts(ctx, id)
+	conflicts, err := p.Store.OpenConflicts(ctx, a.ID, id)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	history, err := p.Store.History(ctx, id)
+	history, err := p.Store.History(ctx, a.ID, id)
 	if err != nil {
 		p.fail(w, r, err)
 		return
@@ -211,13 +133,13 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, linePage(l, conflicts, history, layoutGraph(nodes, headID)))
 }
 
-func (p *panel) resolve(w http.ResponseWriter, r *http.Request) {
+func (p *panel) resolve(w http.ResponseWriter, r *http.Request, a store.Account) {
 	id, err := pathID(r)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	snap, err := p.Store.ResolveConflict(r.Context(), id, r.FormValue("keep") == "branch")
+	snap, err := p.Store.ResolveConflict(r.Context(), a.ID, id, r.FormValue("keep") == "branch")
 	if err != nil {
 		p.fail(w, r, err)
 		return
@@ -226,13 +148,13 @@ func (p *panel) resolve(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/lines/%d", snap.LineID), http.StatusSeeOther)
 }
 
-func (p *panel) restore(w http.ResponseWriter, r *http.Request) {
+func (p *panel) restore(w http.ResponseWriter, r *http.Request, a store.Account) {
 	id, err := pathID(r)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	snap, err := p.Store.Restore(r.Context(), id)
+	snap, err := p.Store.Restore(r.Context(), a.ID, id)
 	if err != nil {
 		p.fail(w, r, err)
 		return
@@ -240,17 +162,17 @@ func (p *panel) restore(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/lines/%d", snap.LineID), http.StatusSeeOther)
 }
 
-func (p *panel) pin(w http.ResponseWriter, r *http.Request) {
+func (p *panel) pin(w http.ResponseWriter, r *http.Request, a store.Account) {
 	id, err := pathID(r)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	if err := p.Store.SetPinned(r.Context(), id, r.FormValue("pin") == "1", r.FormValue("note")); err != nil {
+	if err := p.Store.SetPinned(r.Context(), a.ID, id, r.FormValue("pin") == "1", r.FormValue("note")); err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	snap, err := p.Store.Snapshot(r.Context(), id)
+	snap, err := p.Store.Snapshot(r.Context(), a.ID, id)
 	if err != nil {
 		p.fail(w, r, err)
 		return
@@ -260,18 +182,18 @@ func (p *panel) pin(w http.ResponseWriter, r *http.Request) {
 
 // download streams a snapshot as a zip, laid out with account/ and device/
 // folders. Useful for importing by hand with JKSV or SaveMii.
-func (p *panel) download(w http.ResponseWriter, r *http.Request) {
+func (p *panel) download(w http.ResponseWriter, r *http.Request, a store.Account) {
 	id, err := pathID(r)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	snap, err := p.Store.Snapshot(r.Context(), id)
+	snap, err := p.Store.Snapshot(r.Context(), a.ID, id)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	l, err := p.Store.LineByID(r.Context(), snap.LineID)
+	l, err := p.Store.LineByID(r.Context(), a.ID, snap.LineID)
 	if err != nil {
 		p.fail(w, r, err)
 		return
@@ -306,19 +228,19 @@ func (p *panel) copyBlob(ctx context.Context, zw *zip.Writer, name, hash string,
 	return err
 }
 
-func (p *panel) devices(w http.ResponseWriter, r *http.Request) {
+func (p *panel) devices(w http.ResponseWriter, r *http.Request, a store.Account) {
 	ctx := r.Context()
-	devices, err := p.Store.Devices(ctx)
+	devices, err := p.Store.Devices(ctx, a.ID)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	profiles, err := p.Store.Profiles(ctx, 0)
+	profiles, err := p.Store.Profiles(ctx, a.ID, 0)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	players, err := p.Store.Players(ctx)
+	players, err := p.Store.Players(ctx, a.ID)
 	if err != nil {
 		p.fail(w, r, err)
 		return
@@ -326,20 +248,20 @@ func (p *panel) devices(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, devicesPage(devices, profiles, players))
 }
 
-func (p *panel) revoke(w http.ResponseWriter, r *http.Request) {
+func (p *panel) revoke(w http.ResponseWriter, r *http.Request, a store.Account) {
 	id, err := pathID(r)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	if err := p.Store.RevokeDevice(r.Context(), id); err != nil {
+	if err := p.Store.RevokeDevice(r.Context(), a.ID, id); err != nil {
 		p.fail(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/devices", http.StatusSeeOther)
 }
 
-func (p *panel) bind(w http.ResponseWriter, r *http.Request) {
+func (p *panel) bind(w http.ResponseWriter, r *http.Request, a store.Account) {
 	id, err := pathID(r)
 	if err != nil {
 		p.fail(w, r, err)
@@ -354,7 +276,7 @@ func (p *panel) bind(w http.ResponseWriter, r *http.Request) {
 		}
 		player = &pid
 	}
-	if err := p.Store.BindProfile(r.Context(), id, player); err != nil {
+	if err := p.Store.BindProfile(r.Context(), a.ID, id, player); err != nil {
 		p.fail(w, r, err)
 		return
 	}
@@ -365,8 +287,8 @@ func (p *panel) bind(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/devices", http.StatusSeeOther)
 }
 
-func (p *panel) addPlayer(w http.ResponseWriter, r *http.Request) {
-	if _, err := p.Store.CreatePlayer(r.Context(), r.FormValue("name")); err != nil {
+func (p *panel) addPlayer(w http.ResponseWriter, r *http.Request, a store.Account) {
+	if _, err := p.Store.CreatePlayer(r.Context(), a.ID, r.FormValue("name")); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		p.render(w, r, messagePage("Could not add player", err.Error()))
 		return

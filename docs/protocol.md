@@ -106,8 +106,9 @@ POST /api/v1/pair/poll   {"poll_secret": "..."}
 
 Codes use 32 characters with the easily confused ones left out (no
 `0/O`, `1/I/L`), and the panel accepts them in any case, with or without
-the dash. The token is created when the device first polls after
-approval, and is returned exactly once. The server stores only its
+the dash. Someone signed in approves the code at `/link`, and the device
+joins their account. The token is created when the device first polls
+after approval, and is returned exactly once. The server stores only its
 SHA-256.
 
 All other endpoints need `Authorization: Bearer tsv_...`.
@@ -184,15 +185,19 @@ fetching a save first made on the Switch.
 ## Blobs
 
 ```
-HEAD /api/v1/blobs/<sha256>    → 200 if stored, 404 if not
+HEAD /api/v1/blobs/<sha256>    → 200 if this account has it, 404 if not
 GET  /api/v1/blobs/<sha256>    → 200 application/octet-stream
 PUT  /api/v1/blobs/<sha256>    → 204
 ```
 
 On `PUT`, the server hashes the body as it arrives, and stores it only if
 the hash matches the URL and the size is within 1 GiB. Uploading a blob
-that already exists is harmless. Blobs are stored once, however many
-snapshots, lines or players share them.
+again is harmless, and the body is checked even then.
+
+Blobs are per account. `HEAD`, `GET`, the `missing` list in a sync
+answer and the check before a commit only count blobs the device's
+account has uploaded. On disk, a blob is stored once however many
+snapshots, lines or accounts share it. Why: [security.md](security.md#blobs-and-accounts).
 
 Clients verify downloads too. The Go agent and the console core both
 hash each file while writing it, and abort the restore if a byte is

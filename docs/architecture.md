@@ -42,7 +42,12 @@ back without ever losing one.
 `switch:0100F2C0115B6000`, `wiiu:00050000-101C9500`. Names are display
 metadata, never keys.
 
-**Player.** A person, defined on the server.
+**Account.** Someone who signs in to the panel, with an email address.
+Everything below belongs to one account, and accounts can't see each
+other's data. A self-hosted server usually has one, the owner's.
+
+**Player.** A person whose saves are kept, inside an account. An account
+starts with one; a household sharing a console adds more.
 
 **Profile.** A user on a device: a Switch account, an Eden user, a Wii U
 account. Each device reports its profiles, and in the panel each one is

@@ -52,7 +52,7 @@ func setup(t *testing.T) *env {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ts := httptest.NewServer(server.Handler(server.Config{Store: st, Blobs: blobs, Log: quiet}))
 	t.Cleanup(func() { ts.Close(); st.Close() })
-	me, _ := st.CreatePlayer(context.Background(), "me")
+	me := firstPlayer(t, st)
 	return &env{t: t, bin: bin, url: ts.URL, store: st, me: me}
 }
 
@@ -64,7 +64,7 @@ func (e *env) pair(name string) string {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	if err := e.store.ApprovePairing(ctx, start.Code); err != nil {
+	if err := e.store.ApprovePairing(ctx, e.me.AccountID, start.Code); err != nil {
 		e.t.Fatal(err)
 	}
 	poll, err := client.PollPair(ctx, e.url, start.PollSecret)
@@ -75,9 +75,9 @@ func (e *env) pair(name string) string {
 	if _, err := c.Profiles(ctx, []protocol.Profile{{ID: profile}}); err != nil {
 		e.t.Fatal(err)
 	}
-	profiles, _ := e.store.Profiles(ctx, poll.DeviceID)
+	profiles, _ := e.store.Profiles(ctx, e.me.AccountID, poll.DeviceID)
 	for _, p := range profiles {
-		if err := e.store.BindProfile(ctx, p.ID, &e.me.ID); err != nil {
+		if err := e.store.BindProfile(ctx, e.me.AccountID, p.ID, &e.me.ID); err != nil {
 			e.t.Fatal(err)
 		}
 	}
@@ -217,4 +217,19 @@ func TestCoreAndGoAgree(t *testing.T) {
 	if got := tree(t, cA)["progress.sav"]; got != "console offline" {
 		t.Fatalf("conflict touched the console save: %q", got)
 	}
+}
+
+// firstPlayer makes an account and returns the player it starts with.
+func firstPlayer(t *testing.T, st *store.Store) store.Player {
+	t.Helper()
+	ctx := context.Background()
+	a, err := st.CreateAccount(ctx, "me@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	players, err := st.Players(ctx, a.ID)
+	if err != nil || len(players) == 0 {
+		t.Fatalf("players: %v, %v", players, err)
+	}
+	return players[0]
 }

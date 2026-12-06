@@ -52,16 +52,19 @@ point an untested piece at them.
 ```sh
 docker build -t transaver-server .
 docker run -d --name transaver -p 8420:8420 -v transaver-data:/data transaver-server
-docker logs transaver        # the admin token for the web panel, printed once
+docker logs transaver        # prints a setup link
 ```
 
-Open `http://<server>:8420`, and log in with the token.
+Open the setup link from the log to create your account. To sign in
+later without setting up email, run
+`docker exec transaver /transaver-server login-link`. Email and the other
+settings are in [docs/server.md](docs/server.md).
 
 **PC**, next to your emulators:
 
 ```sh
 make agent
-bin/transaver pair http://<server>:8420     # approve the code in the panel
+bin/transaver pair http://<server>:8420     # approve the code at <server>/link
 bin/transaver detect                        # check it found your emulators
 bin/transaver run                           # keep syncing
 ```
@@ -71,7 +74,8 @@ profile belongs to.
 
 **Switch.** Build with `make switch`, then copy
 `console/switch/transaver.nro` to `/switch/` on the SD card. Open it from
-the Homebrew Menu, type the server address, and approve the code. See
+the Homebrew Menu, type the server address, and approve the code at
+`<server>/link`. See
 [docs/switch-app.md](docs/switch-app.md).
 
 **Wii U.** Build with `make wiiu`, then copy `console/wiiu/transaver.wps`

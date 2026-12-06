@@ -59,9 +59,10 @@ func (s *Store) Put(hash string, r io.Reader, limit int64) error {
 		return fmt.Errorf("blobstore: bad hash %q", hash)
 	}
 	if s.Has(hash) {
-		// Content addressing means the stored blob is already these bytes.
-		// The caller owns the reader and closes it.
-		return nil
+		// The stored blob is already these bytes, but the upload is still
+		// read and checked: the server uses a correct upload as proof that
+		// the uploader has the content, not just its hash.
+		return check(hash, r, limit)
 	}
 
 	tmp, err := os.CreateTemp(filepath.Join(s.root, "tmp"), "put-*")
@@ -97,6 +98,22 @@ func (s *Store) Put(hash string, r io.Reader, limit int64) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), dst)
+}
+
+// check hashes r without storing it.
+func check(hash string, r io.Reader, limit int64) error {
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(r, limit+1))
+	if err != nil {
+		return err
+	}
+	if n > limit {
+		return ErrTooLarge
+	}
+	if hex.EncodeToString(h.Sum(nil)) != hash {
+		return ErrHashMismatch
+	}
+	return nil
 }
 
 // Open returns the blob's content and size.

@@ -3,8 +3,10 @@
 #   docker build -t transaver-server .
 #   docker run -d -p 8420:8420 -v transaver-data:/data transaver-server
 #
-# The admin token is printed in the logs on first start:
+# On first start the log has a link that creates the owner account:
 #   docker logs <container>
+# Settings (email, the public address, registration) are environment
+# variables; see docs/server.md.
 
 FROM golang:1.27 AS build
 WORKDIR /src

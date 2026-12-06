@@ -1,7 +1,8 @@
 # Security
 
-transaver is meant to run on a home server for one household. This page
-says what it protects, how, and what it doesn't protect yet.
+transaver runs on a home server for one household, or as a shared
+service with many accounts. This page says what it protects, how, and
+what it doesn't protect yet.
 
 ## What's at stake
 
@@ -18,24 +19,67 @@ says what it protects, how, and what it doesn't protect yet.
 
 | Credential | Who holds it | Stored on the server as |
 |---|---|---|
-| Admin token | the person running the server. Printed once on first start. | SHA-256 |
+| Session token | a signed-in browser, in a cookie | SHA-256 |
+| Sign-in link secret | the email sent to someone signing in | SHA-256 |
+| Sign-in browser secret | the browser that asked for a sign-in email, in a cookie | SHA-256 |
+| Sign-in code (6 digits) | the same email | SHA-256 salted with the browser secret |
+| Setup code | the server's log, until setup is done | SHA-256 |
 | Device token (`tsv_...`) | one paired device | SHA-256 |
 | Poll secret | a device in the middle of pairing | SHA-256 |
 
-All three are 32 random bytes from the OS's cryptographic random source.
-Because they're stored only as hashes, a leaked database doesn't hand out
-working tokens. Comparisons are constant-time.
+The secrets are 32 random bytes from the OS's cryptographic random
+source. Because they're stored only as hashes, a leaked database doesn't
+hand out working tokens. Comparisons are constant-time.
 
-If the admin token is lost, run `transaver-server reset-admin-token` on
-the host. It prints a new one and invalidates the old.
+A device is removed with **Unlink** on the panel's Devices page. Its
+token stops working on the next request, and its profiles and history
+stay.
 
-A device is removed with **Revoke** on the panel's Devices page. Its token
-stops working on the next request, and its profiles and history stay.
+## Accounts and signing in
+
+Everything belongs to an account: players, devices, and through them
+lines, snapshots and blobs. Every query the panel or a device makes is
+scoped to the caller's account, and something in another account looks
+exactly like something that doesn't exist (404). The tests in
+`internal/store/accounts_test.go` try each id-taking operation across
+accounts.
+
+**First run.** A server with no owner accepts only `/setup`, and only
+with the setup code from its log. So someone who reaches a fresh server
+before its owner can't claim it.
+
+**Email sign-in.** There are no passwords. Asking to sign in sends an
+email with a link and a six-digit code, both good once, for 15 minutes:
+
+- The **link** works in any browser. Opening it shows a "Sign in" button
+  instead of signing in straight away, because some email services fetch
+  every link in a message to scan it, which would use the link up.
+- The **code** works only in the browser that asked for it. That browser
+  holds a random secret in a cookie, and the code is checked against that
+  sign-in alone. Five wrong codes end the sign-in, link included. So a
+  six-digit code is safe: guessing it needs the cookie, and even then
+  five tries out of a million.
+- At most five sign-in emails per address per hour, so the form can't be
+  used to flood someone's inbox.
+- With registration closed, an address without an account gets the same
+  page as one with an account, and no email. The form doesn't tell
+  anyone who has an account.
+- Emailed links use the configured `TRANSAVER_URL`, never the request's
+  `Host` header, which an attacker could set to their own site.
+
+`transaver-server login-link` prints a sign-in link on the host, for
+servers without email and for owners locked out of theirs. Anyone who
+can run commands on the host already controls the data.
+
+**Sessions** last 30 days, in an `HttpOnly`, `SameSite=Lax` cookie that's
+marked `Secure` when the server is reached over HTTPS. Signing out
+deletes the session on the server.
 
 ## Pairing
 
-Anyone who can reach the server can *start* pairing. Only someone logged
-into the panel can approve it. The code shown on the device is not a
+Anyone who can reach the server can *start* pairing. Only someone signed
+in to the panel can approve it, and the device joins the account that
+approved it. The code shown on the device is not a
 secret: it identifies which request to approve. The secret is the poll
 secret, which never leaves the device that started the pairing. That's
 why a code read off a TV over someone's shoulder is useless, and why the
@@ -46,11 +90,12 @@ after approval, is returned once, and a second poll gets `not_found`.
 
 ## The panel
 
-- The admin token goes into an `HttpOnly`, `SameSite=Strict` cookie. It's
-  marked `Secure` when the request came over TLS.
 - When a browser sends `Origin` (or, failing that, `Referer`) on a
   state-changing request, it must be the panel's own host. This is a
-  second lock behind SameSite against cross-site request forgery.
+  second lock behind SameSite against cross-site request forgery, and
+  the only one on the sign-in forms, which run before there's a session.
+- After signing in, the panel only redirects to paths on itself
+  (`/devices`, never `//elsewhere`).
 - templ escapes everything it renders. Profile labels and game titles come
   from devices, so they are treated as untrusted text.
 
@@ -71,6 +116,20 @@ Both sides treat a manifest path as hostile until checked:
 
 - Blobs are verified on upload: the server hashes the body as it arrives
   and refuses it if the hash doesn't match the URL.
+
+## Blobs and accounts
+
+A blob is stored once on disk, whichever accounts upload it. But an
+account can only read the blobs it has uploaded itself:
+
+- `HEAD` and `GET` on a blob answer 404 for any blob the device's
+  account hasn't uploaded, whether or not another account has. So a hash
+  reveals nothing about what other accounts store.
+- `PUT` always reads and hashes the whole body, even when the blob is
+  already on disk. A correct upload is the proof that earns access;
+  knowing the hash isn't enough.
+- The `missing` list in a sync answer, and the check before a commit,
+  are per account too.
 - Blobs are verified on download: clients hash each file while writing it
   and abort the restore before commit if anything differs.
 - Restores are all-or-nothing: a journaled commit on the Switch, a staged
@@ -98,12 +157,10 @@ Be aware of these before exposing a server beyond your home network:
   reverse proxy that terminates TLS (Caddy, nginx), or reach it over a
   VPN such as Tailscale. The console clients speak plain HTTP for now, so
   their tokens and saves cross the local network unencrypted.
-- **No rate limiting.** Tokens are long enough that guessing one is
+- **Little rate limiting.** Sign-in emails and code attempts are limited.
+  Everything else isn't: tokens are long enough that guessing one is
   hopeless, but a client can still flood the server with requests or
-  pairing attempts.
-- **Blobs are shared server-wide.** Any paired device can fetch any blob
-  whose hash it knows, and `HEAD` reveals whether the server holds some
-  content. A device only learns hashes from the lines of players its
-  profiles are bound to. This is fine for one household, but not a model
-  for strangers sharing a server.
+  pairing attempts. A public server should sit behind a proxy that
+  limits request rates.
+- **No storage quotas.** An account can upload as much as it likes.
 - **Saves are stored in the clear** on the server's disk.

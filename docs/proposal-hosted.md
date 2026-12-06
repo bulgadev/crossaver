@@ -1,7 +1,10 @@
 # Proposal: hosted, web-first, every desktop
 
-Status: **proposal, under discussion** (2026-12-05). Nothing here is built
-yet. Based on [research/ux.md](research/ux.md),
+Status: **agreed 2026-12-06, being built.** Decisions: Apache-2.0, the
+plain utility look ([design.md](design.md)), sign-in by email link,
+passkeys, and Google and GitHub, accounts first. Done so far: accounts,
+per-account blobs, email sign-in, first-run setup, the `/link` page
+(see [security.md](security.md#accounts-and-signing-in)). Based on [research/ux.md](research/ux.md),
 [research/desktop.md](research/desktop.md) and
 [research/hosting.md](research/hosting.md).
 
@@ -32,8 +35,9 @@ account ─┬─ players (a person: "Ana", "Leo")
          └─ access tokens (devices, personal tokens, later OAuth apps)
 ```
 
-- **Login**: email with a one-time link or code. A passkey can be added
-  afterwards and then becomes the default. No passwords.
+- **Login**: email with a one-time link or code, Google or GitHub. A
+  passkey can be added afterwards and then becomes the default. No
+  passwords.
 - **Self-host**: on the first visit to an empty server, you create the
   owner account. Registration is closed unless the owner opens it. The
   admin token printed in the logs goes away.
@@ -41,9 +45,9 @@ account ─┬─ players (a person: "Ana", "Leo")
   snapshot in its own account refers to it. This closes the
   "know-the-hash" gap in [security.md](security.md). Dedup in storage
   stays, but the API can't reveal it.
-- **One binary, two modes.** `single` for self-hosting and `multi` for
-  the hosted service, which adds open registration, quotas, S3 storage
-  and outgoing email.
+- **One binary, configured.** The hosted service is the same server with
+  `TRANSAVER_REGISTRATION=open`, email, and later quotas and S3
+  storage. There's no separate mode switch.
 
 ## The panel
 

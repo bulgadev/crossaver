@@ -135,7 +135,7 @@ func (a *API) profiles(w http.ResponseWriter, r *http.Request, dev store.Device)
 		a.fail(w, r, http.StatusBadRequest, protocol.ErrBadRequest, "too many profiles")
 		return
 	}
-	players, err := a.Store.Players(r.Context())
+	players, err := a.Store.Players(r.Context(), dev.AccountID)
 	if err != nil {
 		a.internal(w, r, err)
 		return
@@ -207,7 +207,11 @@ func (a *API) sync(w http.ResponseWriter, r *http.Request, dev store.Device) {
 	resp := protocol.SyncResponse{Action: string(plan.Action), Line: plan.LineID}
 	switch plan.Action {
 	case syncrule.Push, syncrule.Conflict:
-		resp.Missing = a.missing(req.Local)
+		resp.Missing, err = a.missing(r, dev, req.Local)
+		if err != nil {
+			a.internal(w, r, err)
+			return
+		}
 	case syncrule.Pull:
 		resp.Snapshot = wireSnapshot(plan.Head, true)
 	}
@@ -223,7 +227,12 @@ func (a *API) commit(w http.ResponseWriter, r *http.Request, dev store.Device) {
 		a.fail(w, r, http.StatusBadRequest, protocol.ErrBadRequest, "nothing to commit")
 		return
 	}
-	if missing := a.missing(req.Local); len(missing) > 0 {
+	missing, err := a.missing(r, dev, req.Local)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	if len(missing) > 0 {
 		writeJSON(w, http.StatusConflict, protocol.Error{
 			Code: protocol.ErrMissingBlobs, Message: "upload these blobs first", Missing: missing,
 		})
@@ -291,19 +300,33 @@ func (a *API) lines(w http.ResponseWriter, r *http.Request, dev store.Device) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (a *API) blobHead(w http.ResponseWriter, r *http.Request, _ store.Device) {
-	if a.Blobs.Has(r.PathValue("hash")) {
+// blobHead and blobGet answer only for blobs the device's account has
+// uploaded. Another account's blob looks the same as a missing one, so a
+// hash says nothing about what other accounts store.
+func (a *API) blobHead(w http.ResponseWriter, r *http.Request, dev store.Device) {
+	ok, err := a.Store.OwnsBlob(r.Context(), dev.AccountID, r.PathValue("hash"))
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	if ok && a.Blobs.Has(r.PathValue("hash")) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
 	w.WriteHeader(http.StatusNotFound)
 }
 
-// blobGet serves any blob to any paired device. A blob's hash is only
-// known to someone who has seen a manifest it is part of, and v1 servers
-// have a single owner; see docs/security.md.
-func (a *API) blobGet(w http.ResponseWriter, r *http.Request, _ store.Device) {
+func (a *API) blobGet(w http.ResponseWriter, r *http.Request, dev store.Device) {
 	hash := r.PathValue("hash")
+	ok, err := a.Store.OwnsBlob(r.Context(), dev.AccountID, hash)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	if !ok {
+		a.fail(w, r, http.StatusNotFound, protocol.ErrNotFound, "no such blob")
+		return
+	}
 	f, _, err := a.Blobs.Open(hash)
 	if errors.Is(err, blobstore.ErrNotFound) {
 		a.fail(w, r, http.StatusNotFound, protocol.ErrNotFound, "no such blob")
@@ -320,6 +343,9 @@ func (a *API) blobGet(w http.ResponseWriter, r *http.Request, _ store.Device) {
 	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
+// blobPut always reads the whole body and checks its hash, even when the
+// blob is already on disk from another account. That check is what earns
+// the account read access.
 func (a *API) blobPut(w http.ResponseWriter, r *http.Request, dev store.Device) {
 	hash := r.PathValue("hash")
 	if !manifest.IsHash(hash) {
@@ -327,6 +353,9 @@ func (a *API) blobPut(w http.ResponseWriter, r *http.Request, dev store.Device) 
 		return
 	}
 	err := a.Blobs.Put(hash, r.Body, manifest.MaxFileSize)
+	if err == nil {
+		err = a.Store.ClaimBlob(r.Context(), dev.AccountID, hash)
+	}
 	switch {
 	case errors.Is(err, blobstore.ErrHashMismatch):
 		a.fail(w, r, http.StatusBadRequest, protocol.ErrBadRequest, "content does not match hash")
@@ -339,20 +368,14 @@ func (a *API) blobPut(w http.ResponseWriter, r *http.Request, dev store.Device) 
 	}
 }
 
-// missing returns the distinct blob hashes in m that the server lacks.
-func (a *API) missing(m manifest.Manifest) []string {
-	seen := map[string]bool{}
-	var out []string
+// missing returns the distinct blob hashes in m that the device's account
+// hasn't uploaded.
+func (a *API) missing(r *http.Request, dev store.Device, m manifest.Manifest) ([]string, error) {
+	hashes := make([]string, 0, len(m.Entries()))
 	for _, e := range m.Entries() {
-		if seen[e.SHA256] {
-			continue
-		}
-		seen[e.SHA256] = true
-		if !a.Blobs.Has(e.SHA256) {
-			out = append(out, e.SHA256)
-		}
+		hashes = append(hashes, e.SHA256)
 	}
-	return out
+	return a.Store.MissingBlobs(r.Context(), dev.AccountID, hashes)
 }
 
 func wireSnapshot(s *store.Snapshot, withManifest bool) *protocol.Snapshot {

@@ -1,4 +1,5 @@
--- Schema version 1. Times are Unix seconds.
+-- Schema version 1, as first released. Later versions are migrate_vN.sql,
+-- applied in order on top of this one. Times are Unix seconds.
 
 CREATE TABLE players (
     id          INTEGER PRIMARY KEY,

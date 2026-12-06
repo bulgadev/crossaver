@@ -22,7 +22,7 @@ templ page(title string, nav string) {
 					<nav>
 						<a href="/" class={ templ.KV("on", nav == "saves") }>Saves</a>
 						<a href="/devices" class={ templ.KV("on", nav == "devices") }>Devices</a>
-						<form method="post" action="/logout"><button class="link">Log out</button></form>
+						<form method="post" action="/logout"><button class="link">Sign out</button></form>
 					</nav>
 				}
 			</header>
@@ -33,25 +33,126 @@ templ page(title string, nav string) {
 	</html>
 }
 
-templ loginPage(failed bool) {
-	@page("Log in", "") {
+templ setupPage(code, email, problem string) {
+	@page("Set up", "") {
 		<section class="card narrow">
-			<h1>Log in</h1>
-			<p class="muted">Use the admin token the server printed on first start. Run <code>transaver-server reset-admin-token</code> to make a new one.</p>
-			<form method="post" action="/login" hx-boost="false">
-				<input type="password" name="token" placeholder="Admin token" autofocus required/>
-				if failed {
-					<p class="error">That token is not right.</p>
+			<h1>Set up this server</h1>
+			<p class="muted">You're creating the owner account. Whoever runs the server is the owner, and their saves go in this account.</p>
+			<form method="post" action="/setup" hx-boost="false">
+				<label for="code">Setup code</label>
+				<input id="code" name="code" value={ code } placeholder="K7QM-3XRA" autocomplete="off" required/>
+				<p class="muted small">It's in the server's log, next to the address of this page.</p>
+				<label for="email">Your email address</label>
+				<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus?={ code != "" }/>
+				<p class="muted small">You sign in with it. If this server can't send email, sign in later with <code>transaver-server login-link</code>.</p>
+				if problem != "" {
+					<p class="error">{ problem }</p>
 				}
-				<button>Log in</button>
+				<button>Create the owner account</button>
 			</form>
+		</section>
+	}
+}
+
+templ loginPage(canEmail bool, email, next, problem string) {
+	@page("Sign in", "") {
+		<section class="card narrow">
+			<h1>Sign in</h1>
+			if problem != "" {
+				<p class="error">{ problem }</p>
+			}
+			if canEmail {
+				<form method="post" action="/login" hx-boost="false">
+					<input type="hidden" name="next" value={ next }/>
+					<label for="email">Email address</label>
+					<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus/>
+					<button>Email me a sign-in link</button>
+				</form>
+			} else {
+				<p>This server can't send email, so sign-in links come from the server itself. On the machine that runs it, run:</p>
+				<pre>transaver-server login-link</pre>
+				<p class="muted">It prints a link that signs you in once. With Docker, put <code>docker exec &lt;container&gt;</code> in front.</p>
+			}
+		</section>
+	}
+}
+
+templ codePage(email, next, problem string) {
+	@page("Check your email", "") {
+		<section class="card narrow">
+			<h1>Check your email</h1>
+			if email != "" {
+				<p>We sent a sign-in link to <strong>{ email }</strong>. Open it on any device, or type the code from the email here.</p>
+			} else {
+				<p>Type the code from the sign-in email, or open the link in it.</p>
+			}
+			<form method="post" action="/login/code" hx-boost="false">
+				<input type="hidden" name="next" value={ next }/>
+				<label for="code">Code</label>
+				<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123 456" class="mono" required autofocus/>
+				if problem != "" {
+					<p class="error">{ problem }</p>
+				}
+				<button>Sign in</button>
+			</form>
+			<p class="muted small">Nothing arrived after a minute? Check spam, or <a href={ templ.SafeURL("/login?next=" + next) }>try another address</a>.</p>
+		</section>
+	}
+}
+
+templ verifyPage(token, next string) {
+	@page("Sign in", "") {
+		<section class="card narrow">
+			<h1>Sign in to transaver</h1>
+			<form method="post" action="/login/verify" hx-boost="false">
+				<input type="hidden" name="t" value={ token }/>
+				<input type="hidden" name="next" value={ next }/>
+				<button autofocus>Sign in</button>
+			</form>
+			<p class="muted small">This extra step is here because some email services open links to scan them, which would use up the link before you do.</p>
+		</section>
+	}
+}
+
+templ linkPage(pending *store.PendingPairing, code, problem string) {
+	@page("Link a device", "devices") {
+		<section class="card narrow">
+			<h1>Link a device</h1>
+			if pending != nil {
+				<p><strong>{ pending.Name }</strong> <span class="muted">({ pending.Kind })</span> wants to sync saves with your account.</p>
+				<form method="post" action="/link" hx-boost="false">
+					<input type="hidden" name="code" value={ pending.Code }/>
+					<p class="mono">{ pending.Code }</p>
+					<p class="muted small">Check that the device shows the same code.</p>
+					<button>Link { pending.Name }</button>
+				</form>
+			} else {
+				<p class="muted">Start linking on the device. It shows a code; type it here.</p>
+				<form method="post" action="/link" hx-boost="false">
+					<label for="code">Code from the device</label>
+					<input id="code" name="code" value={ code } placeholder="K7QM-3XRA" autocomplete="off" class="mono" required autofocus/>
+					if problem != "" {
+						<p class="error">{ problem }</p>
+					}
+					<button>Link the device</button>
+				</form>
+			}
+		</section>
+	}
+}
+
+templ linkedPage(p store.PendingPairing) {
+	@page("Device linked", "devices") {
+		<section class="card narrow">
+			<h1>{ p.Name } is linked</h1>
+			<p>It continues on its own in a few seconds. Next, its profiles show up on the <a href="/devices">Devices</a> page, where you choose whose saves each one holds.</p>
 		</section>
 	}
 }
 
 templ dashboardPage(lines []store.Line, conflicts []store.Conflict) {
 	@page("Saves", "saves") {
-		@pairingsBox(nil)
+		<p><a class="button" href="/link">Link a device</a></p>
 		if len(conflicts) > 0 {
 			<section class="card warn">
 				<h2>{ plural(len(conflicts), "conflict", "conflicts") } waiting for you</h2>
@@ -66,7 +167,7 @@ templ dashboardPage(lines []store.Line, conflicts []store.Conflict) {
 		<section class="card">
 			<h2>Saves</h2>
 			if len(lines) == 0 {
-				<p class="muted">Nothing synced yet. Pair a device, bind its profile to a player on the Devices page, and its saves show up here.</p>
+				<p class="muted">Nothing synced yet. <a href="/link">Link a device</a>, then choose whose saves its profiles hold on the Devices page. Saves show up here after its next sync.</p>
 			} else {
 				<table class="lines">
 					<thead><tr><th>Game</th><th>Player</th><th>Latest</th><th>From</th><th class="num">Versions</th></tr></thead>
@@ -101,31 +202,6 @@ templ dashboardPage(lines []store.Line, conflicts []store.Conflict) {
 			}
 		</section>
 	}
-}
-
-// pairingsBox polls itself, so a code typed on a console shows up without a
-// reload.
-templ pairingsBox(pending []store.Pairing) {
-	<section class="card" id="pairings" hx-get="/pairings" hx-trigger="load, every 3s" hx-swap="outerHTML">
-		<h2>Pair a device</h2>
-		<form method="post" action="/pairings/approve" class="row" hx-boost="false">
-			<input name="code" placeholder="Code shown on the device, e.g. K7QM-3XRA" autocomplete="off" required/>
-			<button>Approve</button>
-		</form>
-		if len(pending) > 0 {
-			<ul class="plain">
-				for _, p := range pending {
-					<li>
-						<span class="mono">{ p.Code }</span> · { p.Name } <span class="muted">({ p.Kind })</span>
-						<form method="post" action="/pairings/approve" class="inline" hx-boost="false">
-							<input type="hidden" name="code" value={ p.Code }/>
-							<button class="small">Approve</button>
-						</form>
-					</li>
-				}
-			</ul>
-		}
-	</section>
 }
 
 templ linePage(l store.Line, conflicts []store.Conflict, history []store.Snapshot, rows []GraphRow) {
@@ -248,7 +324,7 @@ templ devicesPage(devices []store.Device, profiles []store.Profile, players []st
 		<section class="card">
 			<h2>Devices</h2>
 			if len(devices) == 0 {
-				<p class="muted">No devices yet. Start pairing on a device and approve its code on the Saves page.</p>
+				<p class="muted">No devices yet. <a href="/link">Link a device</a>: start linking on it, then type the code it shows.</p>
 			}
 			for _, d := range devices {
 				<div class={ "device", templ.KV("revoked", d.Revoked) }>
@@ -256,15 +332,15 @@ templ devicesPage(devices []store.Device, profiles []store.Profile, players []st
 						<div>
 							<strong>{ d.Name }</strong> <span class="muted">{ d.Kind }</span>
 							if d.Revoked {
-								<span class="badge">revoked</span>
+								<span class="badge">unlinked</span>
 							} else if d.LastSeenAt != nil {
 								<span class="muted small">· seen { ago(*d.LastSeenAt) }</span>
 							}
 						</div>
 						if !d.Revoked {
 							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/devices/%d/revoke", d.ID)) }
-								hx-confirm={ "Revoke " + d.Name + "? It will have to pair again. Its saves stay." }>
-								<button class="small ghost">Revoke</button>
+								hx-confirm={ "Unlink " + d.Name + "? It stops syncing until it is linked again. Its saves stay." }>
+								<button class="small ghost">Unlink</button>
 							</form>
 						}
 					</div>

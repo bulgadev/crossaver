@@ -237,7 +237,7 @@ func (s *Store) Ack(ctx context.Context, profileID, lineID, snapshotID int64, lo
 // the new snapshot has the head as parent and the branch as merge parent,
 // which also makes every device on either side see the new head as a
 // descendant of what it holds.
-func (s *Store) ResolveConflict(ctx context.Context, conflictID int64, keepBranch bool) (Snapshot, error) {
+func (s *Store) ResolveConflict(ctx context.Context, accountID, conflictID int64, keepBranch bool) (Snapshot, error) {
 	var out Snapshot
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var lineID, branchID int64
@@ -245,7 +245,8 @@ func (s *Store) ResolveConflict(ctx context.Context, conflictID int64, keepBranc
 		err := tx.QueryRowContext(ctx, `
 			SELECT c.line_id, c.branch_id, l.head_id
 			FROM conflicts c JOIN lines l ON l.id = c.line_id
-			WHERE c.id = ? AND c.resolved_at IS NULL`, conflictID,
+			WHERE c.id = ? AND c.resolved_at IS NULL AND c.line_id IN (`+accountLines+`)`,
+			conflictID, accountID,
 		).Scan(&lineID, &branchID, &headID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -284,9 +285,12 @@ func (s *Store) ResolveConflict(ctx context.Context, conflictID int64, keepBranc
 
 // Restore makes an older snapshot the head again, as a new snapshot on top
 // of the current head. History is never rewritten.
-func (s *Store) Restore(ctx context.Context, snapshotID int64) (Snapshot, error) {
+func (s *Store) Restore(ctx context.Context, accountID, snapshotID int64) (Snapshot, error) {
 	var out Snapshot
 	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if err := ownsSnapshot(ctx, tx, accountID, snapshotID); err != nil {
+			return err
+		}
 		src, err := s.snapshot(ctx, tx, snapshotID, true)
 		if err != nil {
 			return err
@@ -329,18 +333,15 @@ func (s *Store) loadState(ctx context.Context, tx *sql.Tx, profileID int64, game
 	if len(title) > 200 {
 		title = title[:200]
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO games (id, title) VALUES (?, ?)
-		ON CONFLICT (id) DO UPDATE SET title = excluded.title
-		WHERE games.title = '' AND excluded.title != ''`, gameID, title); err != nil {
-		return st, err
-	}
-
+	// The newest title a device reports wins, so a console that reads the
+	// real name replaces an emulator's guess. Titles are per line, so one
+	// account can't name a game for another.
 	var headID sql.NullInt64
 	err = tx.QueryRowContext(ctx, `
-		INSERT INTO lines (player_id, game_id) VALUES (?, ?)
-		ON CONFLICT (player_id, game_id) DO UPDATE SET player_id = player_id
-		RETURNING id, head_id`, playerID.Int64, gameID,
+		INSERT INTO lines (player_id, game_id, title) VALUES (?, ?, ?)
+		ON CONFLICT (player_id, game_id) DO UPDATE SET
+			title = CASE WHEN excluded.title = '' THEN lines.title ELSE excluded.title END
+		RETURNING id, head_id`, playerID.Int64, gameID, title,
 	).Scan(&st.lineID, &headID)
 	if err != nil {
 		return st, err
@@ -490,7 +491,22 @@ func (s *Store) snapshot(ctx context.Context, q queryer, id int64, withManifest 
 	return sn, err
 }
 
-// Snapshot loads one snapshot with its manifest.
-func (s *Store) Snapshot(ctx context.Context, id int64) (Snapshot, error) {
+// Snapshot loads one of an account's snapshots with its manifest.
+func (s *Store) Snapshot(ctx context.Context, accountID, id int64) (Snapshot, error) {
+	if err := ownsSnapshot(ctx, s.db, accountID, id); err != nil {
+		return Snapshot{}, err
+	}
 	return s.snapshot(ctx, s.db, id, true)
+}
+
+// ownsSnapshot returns ErrNotFound unless the snapshot is on one of the
+// account's lines. Someone else's snapshot looks the same as a missing one.
+func ownsSnapshot(ctx context.Context, q queryer, accountID, snapshotID int64) error {
+	var one int
+	err := q.QueryRowContext(ctx,
+		"SELECT 1 FROM snapshots WHERE id = ? AND line_id IN ("+accountLines+")", snapshotID, accountID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
 }

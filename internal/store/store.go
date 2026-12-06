@@ -1,6 +1,7 @@
-// Package store is the server's database: players, devices, profiles, save
-// lines and their snapshots. File contents live in the blob store; this
-// package stores only manifests and the graph between snapshots.
+// Package store is the server's database: accounts and their sessions,
+// players, devices, profiles, save lines and their snapshots. File contents
+// live in the blob store; this package stores only manifests, the graph
+// between snapshots, and which account may read which blob.
 package store
 
 import (
@@ -16,10 +17,20 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/bulgadev/transaver/internal/manifest"
 )
 
 //go:embed schema.sql
 var schemaV1 string
+
+//go:embed migrate_v2.sql
+var migrateV2 string
+
+// schemaVersion is the version this code writes. Older databases are
+// migrated one step at a time on open; a fresh database runs every step,
+// so the migrations are tested on every test run.
+const schemaVersion = 2
 
 // ErrNotFound is returned when a looked-up row does not exist.
 var ErrNotFound = errors.New("store: not found")
@@ -69,25 +80,116 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	switch version {
-	case 0:
-		tx, err := s.db.Begin()
+	if version > schemaVersion {
+		return fmt.Errorf("store: database schema version %d is newer than this server", version)
+	}
+	if version == schemaVersion {
+		return nil
+	}
+
+	// Rebuilding a table means dropping it while others still point at
+	// it, so foreign keys go off for the migration and are checked by hand
+	// before each step commits. SQLite only changes this setting outside a
+	// transaction.
+	if _, err := s.db.Exec("PRAGMA foreign_keys = OFF"); err != nil {
+		return err
+	}
+	defer s.db.Exec("PRAGMA foreign_keys = ON")
+
+	ctx := context.Background()
+	for version < schemaVersion {
+		next := version + 1
+		err := s.tx(ctx, func(tx *sql.Tx) error {
+			var err error
+			switch next {
+			case 1:
+				_, err = tx.ExecContext(ctx, schemaV1)
+			case 2:
+				if _, err = tx.ExecContext(ctx, migrateV2); err == nil {
+					err = claimExistingBlobs(ctx, tx)
+				}
+			}
+			if err != nil {
+				return fmt.Errorf("store: migrate to version %d: %w", next, err)
+			}
+			if err := foreignKeyCheck(ctx, tx); err != nil {
+				return fmt.Errorf("store: migrate to version %d: %w", next, err)
+			}
+			_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", next))
+			return err
+		})
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback()
-		if _, err := tx.Exec(schemaV1); err != nil {
-			return fmt.Errorf("store: create schema: %w", err)
-		}
-		if _, err := tx.Exec("PRAGMA user_version = 1"); err != nil {
+		version = next
+	}
+	return nil
+}
+
+func foreignKeyCheck(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		var table string
+		var rowid sql.NullInt64
+		var parent string
+		var fk int
+		if err := rows.Scan(&table, &rowid, &parent, &fk); err != nil {
 			return err
 		}
-		return tx.Commit()
-	case 1:
-		return nil
-	default:
-		return fmt.Errorf("store: database schema version %d is newer than this server", version)
+		return fmt.Errorf("foreign key violation: %s row %d points at a missing %s", table, rowid.Int64, parent)
 	}
+	return rows.Err()
+}
+
+// claimExistingBlobs gives each account the blobs its snapshots already
+// use. Before version 2 there was one owner, so every stored blob was
+// theirs.
+func claimExistingBlobs(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT pl.account_id, s.manifest
+		FROM snapshots s
+		JOIN lines l ON l.id = s.line_id
+		JOIN players pl ON pl.id = l.player_id`)
+	if err != nil {
+		return err
+	}
+	type claim struct {
+		account int64
+		hash    string
+	}
+	var claims []claim
+	for rows.Next() {
+		var account int64
+		var canonical []byte
+		if err := rows.Scan(&account, &canonical); err != nil {
+			rows.Close()
+			return err
+		}
+		m, err := manifest.Parse(canonical)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		for _, e := range m.Entries() {
+			claims = append(claims, claim{account, e.SHA256})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, c := range claims {
+		if _, err := tx.ExecContext(ctx,
+			"INSERT OR IGNORE INTO account_blobs (account_id, hash) VALUES (?, ?)", c.account, c.hash); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tx runs fn in a write transaction (BEGIN IMMEDIATE, via the DSN).

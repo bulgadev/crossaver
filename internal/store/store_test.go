@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,9 +38,24 @@ func save(t *testing.T, content string) manifest.Manifest {
 	return m
 }
 
+// account makes an account and returns it with its first player.
+func account(t *testing.T, s *Store, email string) (Account, Player) {
+	t.Helper()
+	ctx := context.Background()
+	a, err := s.CreateAccount(ctx, email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	players, err := s.Players(ctx, a.ID)
+	if err != nil || len(players) != 1 {
+		t.Fatalf("a new account has players %v, %v", players, err)
+	}
+	return a, players[0]
+}
+
 // pair runs the whole pairing flow and returns a device with one profile
 // bound to player.
-func pair(t *testing.T, s *Store, name string, player int64) (Device, Profile) {
+func pair(t *testing.T, s *Store, name string, player Player) (Device, Profile) {
 	t.Helper()
 	ctx := context.Background()
 	code, poll, _, err := s.StartPairing(ctx, name, "switch")
@@ -49,7 +65,7 @@ func pair(t *testing.T, s *Store, name string, player int64) (Device, Profile) {
 	if _, _, err := s.PollPairing(ctx, poll); !errors.Is(err, ErrPairingPending) {
 		t.Fatalf("poll before approval: %v", err)
 	}
-	if err := s.ApprovePairing(ctx, code); err != nil {
+	if err := s.ApprovePairing(ctx, player.AccountID, code); err != nil {
 		t.Fatal(err)
 	}
 	dev, token, err := s.PollPairing(ctx, poll)
@@ -66,7 +82,7 @@ func pair(t *testing.T, s *Store, name string, player int64) (Device, Profile) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BindProfile(ctx, prof.ID, &player); err != nil {
+	if err := s.BindProfile(ctx, player.AccountID, prof.ID, &player.ID); err != nil {
 		t.Fatal(err)
 	}
 	return dev, prof
@@ -99,9 +115,9 @@ func (c client) commit(local manifest.Manifest) CommitResult {
 func TestPushPullAck(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
-	me, _ := s.CreatePlayer(ctx, "me")
-	_, p1 := pair(t, s, "switch", me.ID)
-	_, p2 := pair(t, s, "pc", me.ID)
+	_, me := account(t, s, "me@example.com")
+	_, p1 := pair(t, s, "switch", me)
+	_, p2 := pair(t, s, "pc", me)
 	sw, pc := client{t, s, p1}, client{t, s, p2}
 
 	a := save(t, "progress A")
@@ -133,8 +149,8 @@ func TestPushPullAck(t *testing.T) {
 func TestAckRejectsWrongContent(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
-	me, _ := s.CreatePlayer(ctx, "me")
-	_, p1 := pair(t, s, "switch", me.ID)
+	_, me := account(t, s, "me@example.com")
+	_, p1 := pair(t, s, "switch", me)
 	c := client{t, s, p1}
 	a := save(t, "A")
 	res := c.commit(a)
@@ -148,9 +164,9 @@ func TestAckRejectsWrongContent(t *testing.T) {
 func TestRacingPushesBecomeAConflict(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
-	me, _ := s.CreatePlayer(ctx, "me")
-	_, p1 := pair(t, s, "switch", me.ID)
-	_, p2 := pair(t, s, "pc", me.ID)
+	acct, me := account(t, s, "me@example.com")
+	_, p1 := pair(t, s, "switch", me)
+	_, p2 := pair(t, s, "pc", me)
 	sw, pc := client{t, s, p1}, client{t, s, p2}
 
 	base := save(t, "base")
@@ -171,7 +187,7 @@ func TestRacingPushesBecomeAConflict(t *testing.T) {
 		t.Fatalf("second commit: %s, want conflict", got)
 	}
 
-	line, _ := s.LineByID(ctx, plan.LineID)
+	line, _ := s.LineByID(ctx, acct.ID, plan.LineID)
 	if line.Head.ContentHash != x.Hash() || line.OpenConflicts != 1 {
 		t.Fatalf("head %s, conflicts %d", line.Head.ContentHash, line.OpenConflicts)
 	}
@@ -179,8 +195,8 @@ func TestRacingPushesBecomeAConflict(t *testing.T) {
 		t.Fatalf("pc while in conflict: %s", got)
 	}
 
-	conflicts, _ := s.OpenConflicts(ctx, plan.LineID)
-	if _, err := s.ResolveConflict(ctx, conflicts[0].ID, true); err != nil {
+	conflicts, _ := s.OpenConflicts(ctx, acct.ID, plan.LineID)
+	if _, err := s.ResolveConflict(ctx, acct.ID, conflicts[0].ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := pc.plan(y).Action; got != syncrule.None {
@@ -194,8 +210,8 @@ func TestRacingPushesBecomeAConflict(t *testing.T) {
 func TestUnboundProfileIsRefused(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
-	me, _ := s.CreatePlayer(ctx, "me")
-	dev, _ := pair(t, s, "switch", me.ID)
+	_, me := account(t, s, "me@example.com")
+	dev, _ := pair(t, s, "switch", me)
 	stranger, _ := s.UpsertProfile(ctx, dev.ID, "guest", "Guest")
 	_, err := s.PlanSync(ctx, SyncRequest{ProfileID: stranger.ID, GameID: game, Local: save(t, "x")})
 	if !errors.Is(err, ErrUnbound) {
@@ -208,9 +224,10 @@ func TestPairingExpires(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1_800_000_000, 0)
 	s.SetClock(func() time.Time { return now })
+	acct, _ := account(t, s, "me@example.com")
 	code, poll, _, _ := s.StartPairing(ctx, "switch", "switch")
 	now = now.Add(PairingTTL + time.Second)
-	if err := s.ApprovePairing(ctx, code); !errors.Is(err, ErrNotFound) {
+	if err := s.ApprovePairing(ctx, acct.ID, code); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("approved an expired code: %v", err)
 	}
 	if _, _, err := s.PollPairing(ctx, poll); !errors.Is(err, ErrNotFound) {
@@ -221,9 +238,10 @@ func TestPairingExpires(t *testing.T) {
 func TestApproveIsForgiving(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
+	acct, _ := account(t, s, "me@example.com")
 	code, _, _, _ := s.StartPairing(ctx, "switch", "switch")
-	typed := " " + code[:4] + code[5:] + " " // no dash, spaces
-	if err := s.ApprovePairing(ctx, typed); err != nil {
+	typed := " " + strings.ToLower(code[:4]+code[5:]) + " " // no dash, spaces, lower case
+	if err := s.ApprovePairing(ctx, acct.ID, typed); err != nil {
 		t.Fatalf("approve %q: %v", typed, err)
 	}
 }
@@ -231,10 +249,13 @@ func TestApproveIsForgiving(t *testing.T) {
 func TestRevokedDeviceCannotAuthenticate(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
+	acct, _ := account(t, s, "me@example.com")
 	code, poll, _, _ := s.StartPairing(ctx, "switch", "switch")
-	s.ApprovePairing(ctx, code)
+	s.ApprovePairing(ctx, acct.ID, code)
 	dev, token, _ := s.PollPairing(ctx, poll)
-	s.RevokeDevice(ctx, dev.ID)
+	if err := s.RevokeDevice(ctx, acct.ID, dev.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.DeviceByToken(ctx, token); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoked token works: %v", err)
 	}
@@ -243,19 +264,19 @@ func TestRevokedDeviceCannotAuthenticate(t *testing.T) {
 func TestRestoreKeepsHistory(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
-	me, _ := s.CreatePlayer(ctx, "me")
-	_, p := pair(t, s, "switch", me.ID)
+	acct, me := account(t, s, "me@example.com")
+	_, p := pair(t, s, "switch", me)
 	c := client{t, s, p}
 	first := c.commit(save(t, "one")).Snapshot
 	c.commit(save(t, "two"))
-	restored, err := s.Restore(ctx, first.ID)
+	restored, err := s.Restore(ctx, acct.ID, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if restored.ID == first.ID || restored.ContentHash != first.ContentHash {
 		t.Fatalf("restore should add a new snapshot with old content: %+v", restored)
 	}
-	hist, _ := s.History(ctx, first.LineID)
+	hist, _ := s.History(ctx, acct.ID, first.LineID)
 	if len(hist) != 3 {
 		t.Fatalf("history has %d snapshots, want 3", len(hist))
 	}
