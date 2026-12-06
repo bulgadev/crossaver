@@ -23,6 +23,9 @@ plugin builds and is untested on hardware.
 
 ## Reference
 
+- [design.md](design.md): the panel's vocabulary, writing rules, colours,
+  type and components. Read it before changing any panel screen.
+
 - [protocol.md](protocol.md): the device API, the manifest's canonical
   form, error codes.
 - [security.md](security.md): credentials, pairing, path safety,
@@ -56,6 +59,8 @@ plugin builds and is untested on hardware.
 - [research/ux.md](research/ux.md): how other tools handle setup,
   conflicts, recovery and moving saves by hand, and the principles we
   take from them.
+- [research/clarity.md](research/clarity.md): keeping a dense panel
+  clear: words, tables, times, status, errors and empty states.
 - [research/desktop.md](research/desktop.md): tray icons, start at login,
   and signing on Linux, macOS and Windows.
 - [research/hosting.md](research/hosting.md): what a hosted, multi-account
