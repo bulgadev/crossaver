@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -36,6 +37,8 @@ type env struct {
 	url   string
 	store *store.Store
 	me    store.Player
+	// handler is the server, for serving it over TLS as well.
+	handler http.Handler
 }
 
 func setup(t *testing.T) *env {
@@ -50,10 +53,11 @@ func setup(t *testing.T) *env {
 	}
 	blobs, _ := blobstore.Open(filepath.Join(dir, "blobs"))
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ts := httptest.NewServer(server.Handler(server.Config{Store: st, Blobs: blobs, Log: quiet}))
+	h := server.Handler(server.Config{Store: st, Blobs: blobs, Log: quiet})
+	ts := httptest.NewServer(h)
 	t.Cleanup(func() { ts.Close(); st.Close() })
 	me := firstPlayer(t, st)
-	return &env{t: t, bin: bin, url: ts.URL, store: st, me: me}
+	return &env{t: t, bin: bin, url: ts.URL, store: st, me: me, handler: h}
 }
 
 // pair returns a token for a new device whose profile is bound to the

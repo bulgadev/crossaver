@@ -29,7 +29,8 @@ running. Launching from the Album also works, as long as no game is
 suspended in the background.
 
 1. **First run.** Type the server's address, for example
-   `http://192.168.1.20:8420`. The app shows a code and the address to
+   `http://192.168.1.20:8420` on the home network, or
+   `https://saves.example.com`. The app shows a code and the address to
    type it at (`http://192.168.1.20:8420/link`). Open that on a phone or
    computer, sign in, and type the code. The app continues by itself.
 2. **Bind users.** In the panel's Devices page, the Switch's users appear
@@ -96,6 +97,20 @@ to 3. It's planned once the sync itself has been tested on hardware.
   That's the spelling Eden and the other yuzu forks use for save folders,
   so a user whose NAND was dumped into Eden shows the same id there.
 
+## HTTPS
+
+`https://` addresses work, through mbedTLS in the core
+([console-core.md](console-core.md#https)). The server's certificate has
+to be from an authority in Mozilla's set (Let's Encrypt and the other
+public ones), for the name typed, not an IP address. The Switch's clock
+has to be about right, or every certificate looks expired or not yet
+valid; the error says so.
+
+For a server with its own authority (Caddy's internal one, or a
+homelab CA), put that authority's certificate, in PEM, at
+`sdmc:/config/transaver/ca.pem`. It's trusted alongside the built-in
+set.
+
 ## Not verified on hardware yet
 
 These follow switchbrew and libnx, but haven't been tried on a console:
@@ -107,6 +122,8 @@ These follow switchbrew and libnx, but haven't been tried on a console:
   save untouched (see above). The app then says so. If a real game hits
   this, the fix is to commit in pieces, giving up atomicity for that
   game only.
+- HTTPS: that csrng gives mbedTLS its randomness, and how long a
+  handshake takes on the console.
 - A game with only a device save is synced under every bound user. If two
   bound players play such a game, its save moves between their lines.
 
@@ -130,5 +147,8 @@ game you don't mind risking:
 6. Make a conflict: play on both without syncing in between, then sync
    both. One side shows `conflict`. Resolve it in the panel, sync both
    again, and both should hold the side you picked.
+7. Pair again with the server behind HTTPS (Caddy in front of it, with a
+   real name), and sync. Then set the Switch's clock a year ahead and
+   check that the error names the clock.
 
 Report anything odd with the log file, `sdmc:/config/transaver/switch.log`.

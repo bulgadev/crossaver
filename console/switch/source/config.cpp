@@ -18,6 +18,13 @@ Config Config::load() {
     return c;
 }
 
+transaver::TlsOptions tls_options() {
+    transaver::TlsOptions o;
+    auto pem = transaver::fsutil::read_file(std::string(kConfigDir) + "/ca.pem", 1024 * 1024);
+    if (pem.ok()) o.extra_ca_pem = *pem;
+    return o;
+}
+
 transaver::Status Config::save() const {
     auto o = transaver::json::Value::object();
     o.set("server", transaver::json::Value::string(server));

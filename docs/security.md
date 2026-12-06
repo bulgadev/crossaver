@@ -228,8 +228,10 @@ Be aware of these before exposing a server beyond your home network:
 
 - **No TLS in the server itself.** For PCs and phones, put it behind a
   reverse proxy that terminates TLS (Caddy, nginx), or reach it over a
-  VPN such as Tailscale. The console clients speak plain HTTP for now, so
-  their tokens and saves cross the local network unencrypted.
+  VPN such as Tailscale. The Switch speaks HTTPS to such a proxy
+  ([console-core.md](console-core.md#https)). The Wii U speaks plain
+  HTTP for now, so its token and saves cross the local network
+  unencrypted.
 - **Little rate limiting.** Sign-in emails and code attempts are limited.
   Everything else isn't: tokens are long enough that guessing one is
   hopeless, but a client can still flood the server with requests or

@@ -26,11 +26,12 @@ DATA     :=
 INCLUDES := source ../core/include
 
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
-CFLAGS   := -g -Wall -Wextra -Wno-missing-field-initializers -O2 -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDE) -D__SWITCH__
+# TSV_TLS: HTTPS through mbedTLS, from devkitPro's portlibs.
+CFLAGS   := -g -Wall -Wextra -Wno-missing-field-initializers -O2 -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDE) -D__SWITCH__ -DTSV_TLS
 CXXFLAGS := $(CFLAGS) -std=gnu++17 -fno-rtti -fno-exceptions
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
-LIBS     := -lnx
+LIBS     := -lmbedtls -lmbedx509 -lmbedcrypto -lnx
 LIBDIRS  := $(PORTLIBS) $(LIBNX)
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))

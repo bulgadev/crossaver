@@ -3,6 +3,7 @@
 
 #include <string>
 
+#include "transaver/http.hpp"
 #include "transaver/result.hpp"
 
 struct Config {
@@ -16,3 +17,7 @@ struct Config {
 };
 
 inline constexpr char kConfigDir[] = "sdmc:/config/transaver";
+
+// What HTTPS trusts besides the built-in authorities: ca.pem in the
+// config folder, for a server with a private certificate authority.
+transaver::TlsOptions tls_options();

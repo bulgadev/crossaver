@@ -179,13 +179,13 @@ private:
             message("That address doesn't work", url.error().message, ui::color::kRed);
             return false;
         }
-        transaver::SocketTransport transport(*url, 10);
+        transaver::SocketTransport transport(*url, 10, tls_options());
         transaver::Client client(transport, "");
         auto info = client.info();
         if (!info.ok()) {
             message("Can't reach the server",
                     info.error().message + "\n\nCheck the address, that the server is running, and that this "
-                                           "Switch is on the same network.",
+                                           "Switch can reach it.",
                     ui::color::kRed);
             return false;
         }
@@ -280,7 +280,7 @@ private:
         }
         auto url = transaver::parse_url(config_.server);
         if (!url.ok()) return;
-        transaver::SocketTransport transport(*url, 10);
+        transaver::SocketTransport transport(*url, 10, tls_options());
         transaver::Client client(transport, config_.token);
         auto states = client.profiles(report);
         if (!states.ok()) {
@@ -317,7 +317,7 @@ private:
 
         auto url = transaver::parse_url(config_.server);
         if (!url.ok()) return;
-        transaver::SocketTransport transport(*url, 30);
+        transaver::SocketTransport transport(*url, 30, tls_options());
         transaver::Client client(transport, config_.token);
         transaver::Engine engine(client, log_);
 
@@ -486,6 +486,8 @@ int main() {
     padInitializeDefault(&pad);
 
     socketInitializeDefault();
+    // HTTPS draws its randomness from csrng (see core/src/tls.cpp).
+    csrngInitialize();
     accountInitialize(AccountServiceType_Application);
     nsInitialize();
 
@@ -496,6 +498,7 @@ int main() {
 
     nsExit();
     accountExit();
+    csrngExit();
     socketExit();
     consoleExit(nullptr);
     return 0;

@@ -13,7 +13,9 @@ renaming devices; the public API with access tokens and an OpenAPI
 reference ([public-api.md](public-api.md)); the agent's tray, start at
 login, linking from the browser, and syncing when an emulator closes
 ([pc-agent.md](pc-agent.md#the-tray)); release builds for Windows,
-macOS and Linux, and the server image ([releasing.md](releasing.md)).
+macOS and Linux, and the server image ([releasing.md](releasing.md));
+HTTPS on the Switch, untested on hardware
+([console-core.md](console-core.md#https)).
 
 Based on [research/ux.md](research/ux.md),
 [research/desktop.md](research/desktop.md) and
@@ -178,7 +180,9 @@ Each step ships on its own and leaves the tree working.
 4. **Public API**: tokens, endpoints, OpenAPI.
 5. **Desktop agent**: tray, autostart, emulator-exit sync, release
    builds for three OSes. Done, except signing.
-6. **HTTPS on consoles**: Switch, then Wii U.
+6. **HTTPS on consoles**: Switch, then Wii U. The Switch has it; the
+   Wii U waits on a source of randomness
+   ([wiiu-plugin.md](wiiu-plugin.md#https)).
 7. **Hosted operations**: S3 storage, quotas, email delivery, backups,
    privacy policy and terms, then launch.
 

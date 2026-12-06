@@ -111,6 +111,23 @@ The staged copy lives inside the title's save quota, next to the old
 save. A save that uses more than half its quota can't be staged. That
 restore fails, and the old save stays as it was.
 
+## HTTPS
+
+Not yet: the plugin speaks plain HTTP, and an `https://` address gets a
+message saying so. Use it on the home network, or over a VPN.
+
+The TLS code is in the core and works on the Switch, but it needs good
+randomness for its keys, and devkitPro's mbedTLS for the Wii U takes it
+from the system tick and `rand()`. Someone who records the traffic could
+guess those. The options, none tried on hardware:
+
+- **The system's NSSL**, which does TLS in IOSU with its own randomness.
+  It accepts extra root certificates (`NSSLAddServerPKIExternal`), so
+  Mozilla's set could be added. Unknown: which TLS versions and ciphers
+  it negotiates with a current server.
+- **IOSU's random generator**, through Mocha, as an mbedTLS entropy
+  source. Unknown: which call reaches it.
+
 ## Not verified yet
 
 - Whether Mocha mounts and the unlocked FSA client work from inside the

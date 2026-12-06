@@ -2,9 +2,8 @@
 //
 // It does what the protocol needs and no more: one request per connection,
 // Content-Length request bodies (buffered or streamed), and responses with
-// Content-Length or chunked encoding. Plain HTTP only, meant for a server
-// on the home network; HTTPS needs a TLS stack and is left to a platform
-// transport.
+// Content-Length or chunked encoding. HTTPS goes through mbedTLS when the
+// build defines TSV_TLS (see src/tls.cpp); without it, only http:// works.
 #pragma once
 
 #include <cstdint>
@@ -44,19 +43,34 @@ struct Url {
     std::string host;
     uint16_t port = 80;
     std::string base_path;  // "" or "/prefix", no trailing slash
+    bool tls = false;       // https://
+};
+
+#ifdef TSV_TLS
+inline constexpr bool kHttpsSupported = true;
+#else
+inline constexpr bool kHttpsSupported = false;
+#endif
+extern const char kNoHttps[];
+
+// What HTTPS trusts: Mozilla's certificate authorities, built in, and
+// optionally more, such as the CA of a self-hosted server.
+struct TlsOptions {
+    std::string extra_ca_pem;  // PEM certificates; empty for none
 };
 
 Result<Url> parse_url(const std::string& url);
 
 class SocketTransport : public Transport {
 public:
-    explicit SocketTransport(Url url, int timeout_seconds = 30)
-        : url_(std::move(url)), timeout_(timeout_seconds) {}
+    explicit SocketTransport(Url url, int timeout_seconds = 30, TlsOptions tls = {})
+        : url_(std::move(url)), timeout_(timeout_seconds), tls_(std::move(tls)) {}
     Result<HttpResponse> send(const HttpRequest& req, Writer* sink) override;
 
 private:
     Url url_;
     int timeout_;
+    TlsOptions tls_;
 };
 
 // Response parsing, separate from the socket so it can be tested with

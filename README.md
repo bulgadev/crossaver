@@ -128,7 +128,8 @@ Releases are built by CI from a version tag; see
 [docs/releasing.md](docs/releasing.md).
 
 The server and agent are Go (`go 1.27`), with templ and htmx for the
-panel. The console code is C++17, built with devkitPro in Docker.
+panel. The console code is C++17, built with devkitPro in Docker; its
+native test build needs CMake and mbedTLS (`libmbedtls-dev`).
 
 ## License
 

@@ -12,6 +12,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 add_library(transaver_core
+  src/ca_bundle.cpp
   src/client.cpp
   src/engine.cpp
   src/file_log.cpp
@@ -20,8 +21,25 @@ add_library(transaver_core
   src/json.cpp
   src/manifest.cpp
   src/sha256.cpp
+  src/tls.cpp
 )
 target_include_directories(transaver_core PUBLIC include)
+
+# HTTPS, with mbedTLS 2.28 (Debian and Ubuntu: libmbedtls-dev). The
+# Switch build has it too; the Wii U's doesn't yet.
+option(TSV_TLS "Build HTTPS support with mbedTLS" ON)
+if(TSV_TLS)
+  find_path(MBEDTLS_INCLUDE_DIR mbedtls/ssl.h)
+  find_library(MBEDTLS_LIB mbedtls)
+  find_library(MBEDX509_LIB mbedx509)
+  find_library(MBEDCRYPTO_LIB mbedcrypto)
+  if(NOT MBEDTLS_INCLUDE_DIR OR NOT MBEDTLS_LIB OR NOT MBEDX509_LIB OR NOT MBEDCRYPTO_LIB)
+    message(FATAL_ERROR "mbedTLS not found. Install it (libmbedtls-dev), or configure with -DTSV_TLS=OFF")
+  endif()
+  target_compile_definitions(transaver_core PUBLIC TSV_TLS)
+  target_include_directories(transaver_core PRIVATE ${MBEDTLS_INCLUDE_DIR})
+  target_link_libraries(transaver_core PUBLIC ${MBEDTLS_LIB} ${MBEDX509_LIB} ${MBEDCRYPTO_LIB})
+endif()
 # Consoles build with -fno-exceptions -fno-rtti; so do we, to keep the code
 # honest about it.
 target_compile_options(transaver_core PUBLIC -fno-exceptions -fno-rtti -Wall -Wextra -Wpedantic)

@@ -5,10 +5,15 @@
 //   tsv-core pair <server-url> <name>
 //   tsv-core sync <server-url> <token> <game> <profile> <account-dir> [<device-dir>]
 //   tsv-core lines <server-url> <token> <profile>
+//
+// For https, TSV_CA_FILE names a PEM file of extra authorities to trust.
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <map>
+#include <sstream>
 #include <thread>
 
 #include "transaver/client.hpp"
@@ -46,7 +51,15 @@ int main(int argc, char** argv) {
     std::string cmd = argv[1];
     auto url = parse_url(argv[2]);
     if (!url.ok()) return die(url.error());
-    SocketTransport transport(*url);
+    TlsOptions tls;
+    if (const char* ca = std::getenv("TSV_CA_FILE")) {
+        std::ifstream f(ca, std::ios::binary);
+        if (!f) return die(fail(std::string("can't read ") + ca));
+        std::stringstream ss;
+        ss << f.rdbuf();
+        tls.extra_ca_pem = ss.str();
+    }
+    SocketTransport transport(*url, 30, tls);
 
     if (cmd == "pair" && argc == 4) {
         Client c(transport, "");

@@ -1,6 +1,7 @@
 #include "transaver/http.hpp"
 
 #include <cerrno>
+#include <memory>
 #include <cstring>
 
 #include <netdb.h>
@@ -10,17 +11,25 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include "net.hpp"
+
 namespace transaver {
 
+const char kNoHttps[] = "this build can't use https; use http:// on your local network";
+
 Result<Url> parse_url(const std::string& url) {
-    const std::string scheme = "http://";
-    if (url.compare(0, scheme.size(), scheme) != 0) {
-        if (url.compare(0, 8, "https://") == 0)
-            return fail("https is not supported by this client yet; use http:// on your local network");
-        return fail("server url must start with http://");
-    }
-    std::string rest = url.substr(scheme.size());
     Url u;
+    std::string rest;
+    if (url.compare(0, 7, "http://") == 0) {
+        rest = url.substr(7);
+    } else if (url.compare(0, 8, "https://") == 0) {
+        if (!kHttpsSupported) return fail(kNoHttps);
+        u.tls = true;
+        u.port = 443;
+        rest = url.substr(8);
+    } else {
+        return fail("server url must start with http:// or https://");
+    }
     size_t slash = rest.find('/');
     std::string hostport = rest.substr(0, slash);
     if (slash != std::string::npos) {
@@ -224,10 +233,10 @@ Result<HttpResponse> read_response(ByteSource& src, Writer* sink, size_t max_bod
     return resp;
 }
 
-namespace {
+namespace net {
 
-// Waits until fd can be read (or written). SO_RCVTIMEO would be simpler,
-// but the Wii U's socket layer doesn't have it; select() works everywhere.
+// SO_RCVTIMEO would be simpler, but the Wii U's socket layer doesn't have
+// it; select() works everywhere.
 Status wait_ready(int fd, bool for_write, int timeout_s) {
     for (;;) {
         fd_set set;
@@ -242,40 +251,41 @@ Status wait_ready(int fd, bool for_write, int timeout_s) {
     }
 }
 
-class Socket {
-public:
-    Socket() = default;
-    ~Socket() {
-        if (fd_ >= 0) ::close(fd_);
-    }
-    Socket(const Socket&) = delete;
-    Socket& operator=(const Socket&) = delete;
+Socket::~Socket() {
+    if (fd_ >= 0) ::close(fd_);
+}
 
-    Status connect(const Url& url, int timeout) {
-        addrinfo hints{};
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
-        addrinfo* res = nullptr;
-        std::string port = std::to_string(url.port);
-        int rc = getaddrinfo(url.host.c_str(), port.c_str(), &hints, &res);
-        if (rc != 0 || res == nullptr) return fail("http: cannot resolve " + url.host);
-        Status st = fail("http: cannot connect to " + url.host + ":" + port);
-        for (addrinfo* a = res; a != nullptr; a = a->ai_next) {
-            int fd = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-            if (fd < 0) continue;
-            if (::connect(fd, a->ai_addr, a->ai_addrlen) == 0) {
-                fd_ = fd;
-                timeout_ = timeout;
-                st = ok();
-                break;
-            }
-            ::close(fd);
+Status Socket::connect(const Url& url, int timeout) {
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* res = nullptr;
+    std::string port = std::to_string(url.port);
+    int rc = getaddrinfo(url.host.c_str(), port.c_str(), &hints, &res);
+    if (rc != 0 || res == nullptr) return fail("http: cannot resolve " + url.host);
+    Status st = fail("http: cannot connect to " + url.host + ":" + port);
+    for (addrinfo* a = res; a != nullptr; a = a->ai_next) {
+        int fd = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (fd < 0) continue;
+        if (::connect(fd, a->ai_addr, a->ai_addrlen) == 0) {
+            fd_ = fd;
+            timeout_ = timeout;
+            st = ok();
+            break;
         }
-        freeaddrinfo(res);
-        return st;
+        ::close(fd);
     }
+    freeaddrinfo(res);
+    return st;
+}
 
-    Status send_all(const char* p, size_t n) {
+namespace {
+
+class PlainConn : public Conn {
+public:
+    explicit PlainConn(Socket& s) : fd_(s.fd()), timeout_(s.timeout()) {}
+
+    Status send_all(const char* p, size_t n) override {
         while (n > 0) {
             TSV_TRY(wait_ready(fd_, true, timeout_));
             ssize_t w = ::send(fd_, p, n, 0);
@@ -287,17 +297,6 @@ public:
         return ok();
     }
 
-    int fd() const { return fd_; }
-    int timeout() const { return timeout_; }
-
-private:
-    int fd_ = -1;
-    int timeout_ = 30;
-};
-
-class SocketSource : public ByteSource {
-public:
-    SocketSource(int fd, int timeout) : fd_(fd), timeout_(timeout) {}
     Result<size_t> read(char* buf, size_t n) override {
         for (;;) {
             TSV_TRY(wait_ready(fd_, false, timeout_));
@@ -315,18 +314,36 @@ private:
 
 }  // namespace
 
+std::unique_ptr<Conn> plain(Socket& sock) { return std::make_unique<PlainConn>(sock); }
+
+}  // namespace net
+
 Result<HttpResponse> SocketTransport::send(const HttpRequest& req, Writer* sink) {
-    Socket sock;
+    net::Socket sock;
     TSV_TRY(sock.connect(url_, timeout_));
+    std::unique_ptr<net::Conn> conn;
+    if (url_.tls) {
+#ifdef TSV_TLS
+        auto c = net::tls(sock, url_.host, tls_);
+        if (!c.ok()) return c.error();
+        conn = std::move(*c);
+#else
+        return fail(kNoHttps);
+#endif
+    } else {
+        conn = net::plain(sock);
+    }
 
     uint64_t length = req.body_stream ? req.body_size : req.body.size();
     std::string head = req.method + " " + url_.base_path + req.path + " HTTP/1.1\r\n";
-    head += "Host: " + url_.host + ":" + std::to_string(url_.port) + "\r\n";
+    head += "Host: " + url_.host;
+    if (url_.port != (url_.tls ? 443 : 80)) head += ":" + std::to_string(url_.port);
+    head += "\r\n";
     head += "Connection: close\r\n";
     head += "Content-Length: " + std::to_string(length) + "\r\n";
     for (const auto& [k, v] : req.headers) head += k + ": " + v + "\r\n";
     head += "\r\n";
-    TSV_TRY(sock.send_all(head.data(), head.size()));
+    TSV_TRY(conn->send_all(head.data(), head.size()));
 
     if (req.body_stream) {
         char buf[16384];
@@ -335,16 +352,15 @@ Result<HttpResponse> SocketTransport::send(const HttpRequest& req, Writer* sink)
             auto n = req.body_stream->read(buf, sizeof buf);
             if (!n.ok()) return n.error();
             if (*n == 0) break;
-            TSV_TRY(sock.send_all(buf, *n));
+            TSV_TRY(conn->send_all(buf, *n));
             sent += *n;
         }
         if (sent != length) return fail("http: body was shorter or longer than announced");
     } else if (!req.body.empty()) {
-        TSV_TRY(sock.send_all(req.body.data(), req.body.size()));
+        TSV_TRY(conn->send_all(req.body.data(), req.body.size()));
     }
 
-    SocketSource src(sock.fd(), sock.timeout());
-    return read_response(src, sink);
+    return read_response(*conn, sink);
 }
 
 }  // namespace transaver

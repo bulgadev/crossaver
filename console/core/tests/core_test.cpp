@@ -200,7 +200,18 @@ TEST(url_parsing) {
     auto p = parse_url("http://saves.lan/transaver");
     EXPECT_EQ(int(p->port), 80);
     EXPECT_EQ(p->base_path, std::string("/transaver"));
-    EXPECT(!parse_url("https://x").ok());
+    EXPECT(!p->tls);
+    auto s = parse_url("https://saves.example.com");
+    if (kHttpsSupported) {
+        EXPECT(s.ok() && s->tls);
+        EXPECT_EQ(int(s->port), 443);
+        EXPECT_EQ(s->host, std::string("saves.example.com"));
+        auto sp = parse_url("https://saves.example.com:8443/x/");
+        EXPECT_EQ(int(sp->port), 8443);
+        EXPECT_EQ(sp->base_path, std::string("/x"));
+    } else {
+        EXPECT(!s.ok());
+    }
     EXPECT(!parse_url("http://x:0").ok());
     EXPECT(!parse_url("http://x:99999").ok());
     EXPECT(!parse_url("ftp://x").ok());
