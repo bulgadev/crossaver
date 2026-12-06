@@ -342,6 +342,7 @@ templ gamePage(g gameView) {
 					<span class="sub">{ g.Line.PlayerName }</span>
 				}
 			</h1>
+			<a class="button" href={ templ.SafeURL(fmt.Sprintf("/games/%d/upload", g.Line.ID)) }>Upload a save</a>
 		</div>
 		if g.Undo != nil {
 			<div class="undo" role="status">
@@ -574,6 +575,38 @@ templ linkPage(pending *store.PendingPairing, code, problem string) {
 					}
 					<button class="primary">Link the device</button>
 				</form>
+			}
+		</section>
+	}
+}
+
+templ uploadPage(l store.Line, problem string) {
+	@page("Upload a save", "games") {
+		<p class="crumbs"><a href="/">Games</a><a href={ templ.SafeURL(fmt.Sprintf("/games/%d", l.ID)) }>{ l.DisplayTitle() }</a></p>
+		<div class="pagehead">
+			<h1>Upload a save</h1>
+		</div>
+		<section class="narrow-section">
+			<p>A zip or the save's folder. It becomes the current save, and devices get it on their next sync.</p>
+			<div class="pickers">
+				for _, k := range []string{"zip", "folder"} {
+					<form method="post" enctype="multipart/form-data" hx-boost="false" data-upload>
+						<label class={ "button", templ.KV("primary", k == "zip") }>
+							if k == "zip" {
+								Choose a zip
+								<input type="file" name="files" accept=".zip,application/zip" required/>
+							} else {
+								Choose a folder
+								<input type="file" name="files" webkitdirectory required/>
+							}
+						</label>
+						<noscript><button>Upload</button></noscript>
+					</form>
+				}
+			</div>
+			<p class="uploading" hidden>Uploading…</p>
+			if problem != "" {
+				@problemText(problem)
 			}
 		</section>
 	}

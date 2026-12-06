@@ -88,3 +88,16 @@ func TestOpenMissing(t *testing.T) {
 		t.Fatalf("path escape: err = %v", err)
 	}
 }
+
+func TestAdd(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	for range 2 { // the second time it's already there
+		h, n, err := s.Add(strings.NewReader("from the panel"), 100)
+		if err != nil || h != hashOf("from the panel") || n != 14 || !s.Has(h) {
+			t.Fatalf("Add: %s %d %v", h, n, err)
+		}
+	}
+	if _, _, err := s.Add(strings.NewReader("too long"), 3); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("over the limit: %v", err)
+	}
+}

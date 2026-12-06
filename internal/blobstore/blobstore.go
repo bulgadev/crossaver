@@ -100,6 +100,48 @@ func (s *Store) Put(hash string, r io.Reader, limit int64) error {
 	return os.Rename(tmp.Name(), dst)
 }
 
+// TempFile creates a scratch file next to the blobs, for content that
+// has to be kept whole for a moment, such as a zip being unpacked. The
+// caller removes it.
+func (s *Store) TempFile() (*os.File, error) {
+	return os.CreateTemp(filepath.Join(s.root, "tmp"), "scratch-*")
+}
+
+// Add stores the content of r, whatever it hashes to, and returns the
+// hash and size. It reads at most limit bytes. It is for content the
+// server receives without a manifest, such as an upload in the panel.
+func (s *Store) Add(r io.Reader, limit int64) (string, int64, error) {
+	tmp, err := os.CreateTemp(filepath.Join(s.root, "tmp"), "add-*")
+	if err != nil {
+		return "", 0, err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(r, limit+1))
+	if err == nil && n > limit {
+		err = ErrTooLarge
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	hash := hex.EncodeToString(h.Sum(nil))
+	if s.Has(hash) {
+		return hash, n, nil
+	}
+	dst := s.path(hash)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+		return "", 0, err
+	}
+	return hash, n, os.Rename(tmp.Name(), dst)
+}
+
 // check hashes r without storing it.
 func check(hash string, r io.Reader, limit int64) error {
 	h := sha256.New()

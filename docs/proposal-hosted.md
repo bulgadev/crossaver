@@ -7,7 +7,8 @@ passkeys, and Google and GitHub, accounts first.
 Done so far: accounts, per-account blobs, email sign-in, first-run
 setup, the `/link` page, passkeys, Google and GitHub sign-in (see
 [security.md](security.md#accounts-and-signing-in)); the panel in the
-plain utility look, with the choice box and Undo.
+plain utility look, with the choice box and Undo; the installable web
+app; uploading a save.
 
 Based on [research/ux.md](research/ux.md),
 [research/desktop.md](research/desktop.md) and
@@ -74,9 +75,11 @@ device it was played on, and a state:
 - The **conflict card**, when there is one: both sides with device,
   time, what changed, and one choice. Choosing applies immediately, with
   **Undo**.
-- **Upload**: drop a zip, a folder or files. The panel detects the
-  layout (JKSV, Eden, Ryujinx, Cemu, SaveMii, a plain folder), shows the
-  changes, and applies them with the same rule a device uses.
+- **Upload**: a zip or a folder. The panel detects the layout (JKSV,
+  Eden, Ryujinx, Cemu, SaveMii, a plain folder) and makes it the current
+  save, with Undo instead of a preview. (Built, see
+  [upload.md](upload.md). It skips the sync rule on purpose: the person
+  is looking at the current save when they replace it.)
 - **Devices** that have this game, and whether they're up to date.
 
 **Link a device** (`/link`):
@@ -102,7 +105,8 @@ panel" is one tap from a phone's home screen.
 **Stack.** Keep server-rendered templ with htmx, and add small,
 dependency-free JS modules where the browser has to do work:
 
-- unzip and hash files locally, so only changed files upload;
+- unzip and hash files locally, so only changed files upload (not done
+  yet: the server unpacks and hashes, which is fine at save sizes);
 - drag and drop;
 - QR code rendering.
 

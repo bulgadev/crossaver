@@ -144,7 +144,7 @@ existing device tokens keep working.
 | `pairings` | pairing requests in flight, and the account that approved each |
 | `profiles` | a device's local profiles, and the player each is bound to |
 | `lines` | one per (player, game), with the game's title and the head |
-| `snapshots` | manifest (canonical text), content hash, size, parent, merge parent, the profile that made it, pinned, note |
+| `snapshots` | manifest (canonical text), content hash, size, parent, merge parent, the profile that made it, where it came from (`sync`, `choice`, `restore`, `upload`), pinned, note |
 | `bases` | per (profile, line): the snapshot that profile last synced |
 | `conflicts` | open and resolved conflicts. At most one open per (line, profile). |
 | `account_blobs` | which account may read which blob |
@@ -183,8 +183,10 @@ The screens follow [design.md](design.md):
   save from the same version, then every version as a graph. Lane 0 is
   the current save's ancestry, and versions that weren't chosen get
   their own lanes. Each version can be downloaded as a zip or used
-  again. Choosing and using an old version show an undo bar; Undo is
-  one more restore, so history stays append-only. Pinning is in the
+  again. Choosing, using an old version and uploading show an undo bar;
+  Undo is one more restore, so history stays append-only.
+- **Upload a save** (`/games/{id}/upload`): a zip or a folder becomes the
+  current save. See [upload.md](upload.md). Pinning is in the
   store and the API but not shown, as nothing prunes versions yet.
 - **Devices** (`/devices`): linked devices, each with its profiles and
   whether each one syncs (or, with several players, whose saves it

@@ -24,6 +24,7 @@ code, the API and these docs.
 | revoke | unlink | |
 | content hash, manifest | details | Behind a "Details" toggle, never in a table column. |
 | push / pull | "sent from" / "sent to" | "Sent from Ana's Switch". |
+| origin | the version's first line | The device and profile, or "Chosen in the panel", "Earlier version used again", "Uploaded in the panel". |
 
 Buttons name their result: "Keep the Switch save", "Use this version",
 "Link the device". Not "OK", "Submit", "Keep this" or "Confirm".
@@ -96,8 +97,9 @@ ago". Colour never carries meaning on its own.
 
 ## Layout
 
-- A sidebar holds Games, Devices and Settings (Upload and Access tokens
-  join when they exist), with the account at the bottom. Below 720 px it
+- A sidebar holds Games, Devices and Settings (Access tokens joins when
+  it exists), with the account at the bottom. Upload is a button on each
+  game's page, since an upload is always for one game. Below 720 px it
   becomes a top bar with a menu, which works without JavaScript.
 - Content has a max width of 1040 px.
 - Tables: at most five columns. Text is left-aligned, sizes

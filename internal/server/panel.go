@@ -21,6 +21,7 @@ import (
 
 	"github.com/bulgadev/transaver/internal/manifest"
 	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/transaver/internal/upload"
 )
 
 //go:embed static
@@ -66,6 +67,8 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.Handle("GET /link", p.signedIn(p.linkForm))
 	mux.Handle("POST /link", p.signedIn(p.link))
 	mux.Handle("GET /games/{id}", p.signedIn(p.game))
+	mux.Handle("GET /games/{id}/upload", p.signedIn(p.uploadForm))
+	mux.Handle("POST /games/{id}/upload", p.signedIn(p.upload))
 	mux.Handle("POST /conflicts/{id}/resolve", p.signedIn(p.resolve))
 	mux.Handle("POST /snapshots/{id}/restore", p.signedIn(p.restore))
 	mux.Handle("POST /snapshots/{id}/pin", p.signedIn(p.pin))
@@ -256,6 +259,13 @@ func (p *panel) undoBar(r *http.Request, a store.Account, l store.Line) *undoBar
 		bar.Message, bar.Then = title+" now uses the "+device+" save.", "undone"
 	case "undone":
 		return &undoBar{Message: title + " is back to the save it had before."}
+	case "uploaded":
+		bar.Message, bar.Then = title+" now uses the save you uploaded.", "undone"
+		if name, ok := upload.Names[q.Get("from")]; ok && q.Get("from") != "plain" {
+			bar.Message = title + " now uses the save you uploaded, read as " + name + "."
+		}
+	case "same":
+		return &undoBar{Message: "That's the save " + title + " already has."}
 	default:
 		return nil
 	}
@@ -488,10 +498,12 @@ func size(n int64) string {
 // sentFrom says where a version came from, in the panel's words.
 func sentFrom(s store.Snapshot) string {
 	switch {
-	case s.ProfileID == nil && s.MergeParentID != nil:
+	case s.Origin == store.OriginChoice:
 		return "Chosen in the panel"
-	case s.ProfileID == nil:
+	case s.Origin == store.OriginRestore:
 		return "Earlier version used again"
+	case s.Origin == store.OriginUpload:
+		return "Uploaded in the panel"
 	case s.ProfileLabel != "":
 		return s.DeviceName + " · " + s.ProfileLabel
 	default:

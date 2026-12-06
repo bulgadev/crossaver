@@ -20,6 +20,14 @@ var ErrUnbound = errors.New("store: profile is not bound to a player")
 // that needs a fresh plan. Nothing was stored.
 var ErrRetry = errors.New("store: line changed, plan again")
 
+// Where a snapshot came from.
+const (
+	OriginSync    = "sync"    // a device sent it
+	OriginChoice  = "choice"  // kept when two devices' saves differed
+	OriginRestore = "restore" // an earlier snapshot used again
+	OriginUpload  = "upload"  // sent from the panel
+)
+
 // Snapshot is one stored version of a save.
 type Snapshot struct {
 	ID            int64
@@ -33,6 +41,7 @@ type Snapshot struct {
 	GameVersion   string
 	Pinned        bool
 	Note          string
+	Origin        string // one of the Origin constants
 	CreatedAt     time.Time
 
 	// Filled in by queries that need it.
@@ -169,7 +178,7 @@ func (s *Store) Commit(ctx context.Context, req SyncRequest) (CommitResult, erro
 			if st.head != nil {
 				parent = &st.head.ID
 			}
-			snap, err := s.insertSnapshot(ctx, tx, st.lineID, req, parent, nil)
+			snap, err := s.insertSnapshot(ctx, tx, st.lineID, req, OriginSync, parent, nil)
 			if err != nil {
 				return err
 			}
@@ -184,7 +193,7 @@ func (s *Store) Commit(ctx context.Context, req SyncRequest) (CommitResult, erro
 			if st.base != nil {
 				parent = &st.base.ID
 			}
-			snap, err := s.insertSnapshot(ctx, tx, st.lineID, req, parent, nil)
+			snap, err := s.insertSnapshot(ctx, tx, st.lineID, req, OriginSync, parent, nil)
 			if err != nil {
 				return err
 			}
@@ -268,7 +277,7 @@ func (s *Store) ResolveConflict(ctx context.Context, accountID, conflictID int64
 			return err
 		}
 		out, err = s.insertSnapshot(ctx, tx, lineID, SyncRequest{Local: src.Manifest, GameVersion: src.GameVersion},
-			&headID.Int64, &branchID)
+			OriginChoice, &headID.Int64, &branchID)
 		if err != nil {
 			return err
 		}
@@ -304,7 +313,7 @@ func (s *Store) Restore(ctx context.Context, accountID, snapshotID int64) (Snaps
 			return nil
 		}
 		out, err = s.insertSnapshot(ctx, tx, src.LineID, SyncRequest{Local: src.Manifest, GameVersion: src.GameVersion},
-			nullInt(headID), nil)
+			OriginRestore, nullInt(headID), nil)
 		if err != nil {
 			return err
 		}
@@ -312,6 +321,61 @@ func (s *Store) Restore(ctx context.Context, accountID, snapshotID int64) (Snaps
 		return err
 	})
 	return out, err
+}
+
+// Upload makes a save sent from the panel the line's current snapshot, on
+// top of the current head, the way Restore does. Every blob in m must
+// already belong to the account. An upload identical to the head changes
+// nothing and returns the head. An open conflict stays open: choosing
+// "keep the current save" then keeps the upload.
+func (s *Store) Upload(ctx context.Context, accountID, lineID int64, m manifest.Manifest) (Snapshot, bool, error) {
+	var out Snapshot
+	changed := false
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var headID sql.NullInt64
+		err := tx.QueryRowContext(ctx,
+			"SELECT head_id FROM lines WHERE id = ? AND id IN ("+accountLines+")", lineID, accountID).Scan(&headID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		var gameVersion string
+		if headID.Valid {
+			head, err := s.snapshot(ctx, tx, headID.Int64, false)
+			if err != nil {
+				return err
+			}
+			if head.ContentHash == m.Hash() {
+				out = head
+				return nil
+			}
+			// The upload says nothing about the game's version; the
+			// head's is the best guess, as it's usually the same game.
+			gameVersion = head.GameVersion
+		}
+		for _, e := range m.Entries() {
+			var one int
+			err := tx.QueryRowContext(ctx,
+				"SELECT 1 FROM account_blobs WHERE account_id = ? AND hash = ?", accountID, e.SHA256).Scan(&one)
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("store: upload refers to blob %s the account doesn't have", e.SHA256)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		out, err = s.insertSnapshot(ctx, tx, lineID, SyncRequest{Local: m, GameVersion: gameVersion},
+			OriginUpload, nullInt(headID), nil)
+		if err != nil {
+			return err
+		}
+		changed = true
+		_, err = tx.ExecContext(ctx, "UPDATE lines SET head_id = ? WHERE id = ?", out.ID, lineID)
+		return err
+	})
+	return out, changed, err
 }
 
 // loadState finds (or creates) the line for this profile and game and reads
@@ -414,7 +478,7 @@ func (s *Store) lineForProfile(ctx context.Context, tx *sql.Tx, profileID, lineI
 	return playerID, err
 }
 
-func (s *Store) insertSnapshot(ctx context.Context, tx *sql.Tx, lineID int64, req SyncRequest, parent, mergeParent *int64) (Snapshot, error) {
+func (s *Store) insertSnapshot(ctx context.Context, tx *sql.Tx, lineID int64, req SyncRequest, origin string, parent, mergeParent *int64) (Snapshot, error) {
 	var profile *int64
 	if req.ProfileID != 0 {
 		profile = &req.ProfileID
@@ -431,15 +495,16 @@ func (s *Store) insertSnapshot(ctx context.Context, tx *sql.Tx, lineID int64, re
 		MergeParentID: mergeParent,
 		ProfileID:     profile,
 		GameVersion:   req.GameVersion,
+		Origin:        origin,
 		CreatedAt:     time.Unix(s.unix(), 0),
 		Manifest:      req.Local,
 	}
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO snapshots (line_id, content_hash, manifest, total_size, file_count,
-			parent_id, merge_parent_id, profile_id, game_version, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			parent_id, merge_parent_id, profile_id, game_version, origin, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		lineID, snap.ContentHash, req.Local.Canonical(), snap.TotalSize, snap.FileCount,
-		parent, mergeParent, profile, snap.GameVersion, snap.CreatedAt.Unix())
+		parent, mergeParent, profile, snap.GameVersion, origin, snap.CreatedAt.Unix())
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -453,7 +518,7 @@ type queryer interface {
 
 const snapshotColumns = `
 	s.id, s.line_id, s.content_hash, s.total_size, s.file_count, s.parent_id,
-	s.merge_parent_id, s.profile_id, s.game_version, s.pinned, s.note, s.created_at,
+	s.merge_parent_id, s.profile_id, s.game_version, s.pinned, s.note, s.origin, s.created_at,
 	COALESCE(p.label, ''), COALESCE(d.name, '')`
 
 const snapshotJoins = `
@@ -468,7 +533,7 @@ func scanSnapshot(r scanner) (Snapshot, error) {
 	var parent, merge, profile sql.NullInt64
 	var created int64
 	err := r.Scan(&sn.ID, &sn.LineID, &sn.ContentHash, &sn.TotalSize, &sn.FileCount, &parent,
-		&merge, &profile, &sn.GameVersion, &sn.Pinned, &sn.Note, &created,
+		&merge, &profile, &sn.GameVersion, &sn.Pinned, &sn.Note, &sn.Origin, &created,
 		&sn.ProfileLabel, &sn.DeviceName)
 	sn.ParentID, sn.MergeParentID, sn.ProfileID = nullInt(parent), nullInt(merge), nullInt(profile)
 	sn.CreatedAt = time.Unix(created, 0)

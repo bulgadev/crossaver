@@ -444,3 +444,42 @@ func TestSignInWithIdentity(t *testing.T) {
 		t.Fatalf("new account's players: %v", players)
 	}
 }
+
+func TestUploadsStayInTheirAccount(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	ana, p := account(t, s, "ana@example.com")
+	leo, _ := account(t, s, "leo@example.com")
+	_, prof := pair(t, s, "switch", p)
+	sw := client{t, s, prof}
+	sw.commit(save(t, "a"))
+	lines, _ := s.Lines(ctx, ana.ID)
+	line := lines[0].ID
+
+	up := save(t, "uploaded")
+	if _, _, err := s.Upload(ctx, ana.ID, line, up); err == nil {
+		t.Fatal("upload with a blob ana doesn't have")
+	}
+	// Leo has the blob, but it's ana's game.
+	if err := s.ClaimBlob(ctx, leo.ID, up.Entries()[0].SHA256); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Upload(ctx, leo.ID, line, up); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("leo uploads to ana's game: %v", err)
+	}
+
+	if err := s.ClaimBlob(ctx, ana.ID, up.Entries()[0].SHA256); err != nil {
+		t.Fatal(err)
+	}
+	snap, changed, err := s.Upload(ctx, ana.ID, line, up)
+	if err != nil || !changed || snap.Origin != OriginUpload || snap.ProfileID != nil {
+		t.Fatalf("upload: %+v %v %v", snap, changed, err)
+	}
+	if _, changed, _ := s.Upload(ctx, ana.ID, line, up); changed {
+		t.Fatal("the same upload again made a version")
+	}
+	l, _ := s.LineByID(ctx, ana.ID, line)
+	if l.Head == nil || l.Head.ID != snap.ID {
+		t.Fatalf("head is %+v, want %d", l.Head, snap.ID)
+	}
+}
