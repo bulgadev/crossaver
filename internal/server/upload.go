@@ -15,7 +15,7 @@ import (
 	"github.com/bulgadev/transaver/internal/blobstore"
 	"github.com/bulgadev/transaver/internal/manifest"
 	"github.com/bulgadev/transaver/internal/store"
-	"github.com/bulgadev/transaver/internal/upload"
+	"github.com/bulgadev/transaver/internal/transfer"
 )
 
 // Limits for a save uploaded in the panel. Saves are rarely more than a
@@ -51,16 +51,16 @@ func (p *panel) upload(w http.ResponseWriter, r *http.Request, a store.Account) 
 	}
 
 	files, err := p.receive(w, r, l.GameID)
-	var res upload.Result
+	var res transfer.Result
 	if err == nil {
-		res, err = upload.Detect(l.GameID, current, files)
+		res, err = transfer.Detect(l.GameID, current, files)
 	}
 	if err != nil {
-		var problem upload.Problem
-		var other upload.OtherGame
+		var problem transfer.Problem
+		var other transfer.OtherGame
 		switch {
 		case errors.As(err, &other):
-			err = upload.Problem(p.otherGame(r, a, other))
+			err = transfer.Problem(p.otherGame(r, a, other))
 		case !errors.As(err, &problem):
 			p.fail(w, r, err)
 			return
@@ -92,7 +92,7 @@ func (p *panel) upload(w http.ResponseWriter, r *http.Request, a store.Account) 
 
 // otherGame says which game an upload meant for another game is for, by
 // its name if the account has it.
-func (p *panel) otherGame(r *http.Request, a store.Account, other upload.OtherGame) string {
+func (p *panel) otherGame(r *http.Request, a store.Account, other transfer.OtherGame) string {
 	lines, err := p.Store.Lines(r.Context(), a.ID)
 	if err == nil {
 		for _, l := range lines {
@@ -101,7 +101,7 @@ func (p *panel) otherGame(r *http.Request, a store.Account, other upload.OtherGa
 			}
 		}
 	}
-	return string(upload.ErrOtherGame)
+	return string(transfer.ErrOtherGame)
 }
 
 func (p *panel) uploadLine(r *http.Request, a store.Account) (store.Line, error) {
@@ -114,13 +114,13 @@ func (p *panel) uploadLine(r *http.Request, a store.Account) (store.Line, error)
 
 // receive stores every file in the request as a blob and returns them with
 // the paths they had. A lone .zip is unpacked first.
-func (p *panel) receive(w http.ResponseWriter, r *http.Request, game string) ([]upload.File, error) {
+func (p *panel) receive(w http.ResponseWriter, r *http.Request, game string) ([]transfer.File, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		return nil, upload.Problem("Choose a zip or a folder to upload.")
+		return nil, transfer.Problem("Choose a zip or a folder to upload.")
 	}
-	var files []upload.File
+	var files []transfer.File
 	var zipFile *os.File
 	for {
 		part, err := mr.NextPart()
@@ -129,7 +129,7 @@ func (p *panel) receive(w http.ResponseWriter, r *http.Request, game string) ([]
 		}
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			return nil, upload.Problem("That upload is too big.")
+			return nil, transfer.Problem("That upload is too big.")
 		}
 		if err != nil {
 			return nil, err
@@ -140,10 +140,10 @@ func (p *panel) receive(w http.ResponseWriter, r *http.Request, game string) ([]
 			continue
 		}
 		if len(files) >= maxUploadFiles {
-			return nil, upload.Problem("That upload has too many files.")
+			return nil, transfer.Problem("That upload has too many files.")
 		}
 		if strings.HasSuffix(strings.ToLower(name), ".zip") && zipFile == nil && len(files) == 0 {
-			if err := upload.CheckName(name, game); err != nil {
+			if err := transfer.CheckName(name, game); err != nil {
 				return nil, err
 			}
 			// Keep it aside: it's unpacked if it turns out to be the only file.
@@ -155,11 +155,11 @@ func (p *panel) receive(w http.ResponseWriter, r *http.Request, game string) ([]
 			defer zipFile.Close()
 			if _, err := io.Copy(zipFile, part); err != nil {
 				if errors.As(err, &tooBig) {
-					return nil, upload.Problem("That upload is too big.")
+					return nil, transfer.Problem("That upload is too big.")
 				}
 				return nil, err
 			}
-			files = append(files, upload.File{Path: name})
+			files = append(files, transfer.File{Path: name})
 			continue
 		}
 		if zipFile != nil && len(files) == 1 && files[0].SHA256 == "" {
@@ -173,7 +173,7 @@ func (p *panel) receive(w http.ResponseWriter, r *http.Request, game string) ([]
 		f, err := p.addFile(part, name)
 		if err != nil {
 			if errors.As(err, &tooBig) {
-				return nil, upload.Problem("That upload is too big.")
+				return nil, transfer.Problem("That upload is too big.")
 			}
 			return nil, err
 		}
@@ -185,20 +185,20 @@ func (p *panel) receive(w http.ResponseWriter, r *http.Request, game string) ([]
 	return files, nil
 }
 
-func (p *panel) addFile(r io.Reader, name string) (upload.File, error) {
+func (p *panel) addFile(r io.Reader, name string) (transfer.File, error) {
 	if f, ok := r.(*os.File); ok {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return upload.File{}, err
+			return transfer.File{}, err
 		}
 	}
 	hash, size, err := p.Blobs.Add(r, manifest.MaxFileSize)
 	if errors.Is(err, blobstore.ErrTooLarge) {
-		return upload.File{}, upload.Problem(name + " is too big.")
+		return transfer.File{}, transfer.Problem(name + " is too big.")
 	}
-	return upload.File{Path: name, Size: size, SHA256: hash}, err
+	return transfer.File{Path: name, Size: size, SHA256: hash}, err
 }
 
-func (p *panel) unzip(f *os.File) ([]upload.File, error) {
+func (p *panel) unzip(f *os.File) ([]transfer.File, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -207,12 +207,12 @@ func (p *panel) unzip(f *os.File) ([]upload.File, error) {
 	// cleaned up into save-relative paths, never written to disk.
 	zr, err := zip.NewReader(f, info.Size())
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-		return nil, upload.Problem("That zip can't be opened.")
+		return nil, transfer.Problem("That zip can't be opened.")
 	}
 	if len(zr.File) > maxUploadFiles {
-		return nil, upload.Problem("That zip has too many files.")
+		return nil, transfer.Problem("That zip has too many files.")
 	}
-	var files []upload.File
+	var files []transfer.File
 	var total int64
 	for _, zf := range zr.File {
 		if zf.FileInfo().IsDir() {
@@ -220,7 +220,7 @@ func (p *panel) unzip(f *os.File) ([]upload.File, error) {
 		}
 		rc, err := zf.Open()
 		if err != nil {
-			return nil, upload.Problem("That zip can't be opened.")
+			return nil, transfer.Problem("That zip can't be opened.")
 		}
 		// The sizes in a zip's header can lie; the limits below are
 		// enforced on the bytes actually read.
@@ -228,13 +228,13 @@ func (p *panel) unzip(f *os.File) ([]upload.File, error) {
 		hash, size, err := p.Blobs.Add(rc, min(manifest.MaxFileSize, left))
 		rc.Close()
 		if errors.Is(err, blobstore.ErrTooLarge) {
-			return nil, upload.Problem("That zip is too big once unpacked.")
+			return nil, transfer.Problem("That zip is too big once unpacked.")
 		}
 		if err != nil {
-			return nil, upload.Problem("That zip can't be opened.")
+			return nil, transfer.Problem("That zip can't be opened.")
 		}
 		total += size
-		files = append(files, upload.File{Path: zf.Name, Size: size, SHA256: hash})
+		files = append(files, transfer.File{Path: zf.Name, Size: size, SHA256: hash})
 	}
 	return files, nil
 }

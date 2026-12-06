@@ -41,8 +41,8 @@ plugin builds and is untested on hardware.
   what a sync pass does.
 - [emulators.md](emulators.md): Eden and the yuzu family, Ryujinx, and
   Cemu save layouts, with sources.
-- [upload.md](upload.md): uploading a save in the panel: which folder
-  layouts it recognises, how they map onto a snapshot, and the limits.
+- [transfer.md](transfer.md): uploading and downloading saves in the
+  panel: the folder layouts it recognises and writes, and the limits.
 - [console-core.md](console-core.md): the C++ engine shared by the
   consoles, and how it's tested against the Go one.
 - [switch-app.md](switch-app.md): the Switch homebrew app, how it writes

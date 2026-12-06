@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/transaver/internal/transfer"
 	"net/url"
 	"time"
 )
@@ -311,6 +312,7 @@ type gameView struct {
 	History []store.Snapshot
 	Graph   []GraphRow
 	Undo    *undoBar
+	Formats []transfer.Format // other layouts a version can be downloaded in
 }
 
 // choice is one "needs a choice" box: the current save against what one
@@ -396,6 +398,17 @@ templ gamePage(g gameView) {
 										}
 										<dt>Content hash</dt>
 										<dd class="mono hash">{ s.ContentHash }</dd>
+										if len(g.Formats) > 0 {
+											<dt>Download for</dt>
+											<dd class="formats">
+												for i, f := range g.Formats {
+													if i > 0 {
+														<span class="sep" aria-hidden="true">·</span>
+													}
+													<a href={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/download?%s", s.ID, url.Values{"for": {f.Key}}.Encode())) } hx-boost="false">{ f.Name }</a>
+												}
+											</dd>
+										}
 									</dl>
 								</details>
 							</td>

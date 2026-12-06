@@ -1,17 +1,24 @@
-// Package upload works out what a save uploaded in the browser is: which
-// folder in it is the save, and which of its files go in the account and
-// device areas of a snapshot (see docs/protocol.md, "The manifest").
+// Package transfer moves saves between the panel and the tools people
+// keep them in.
 //
-// People upload what they have: a zip of an emulator's folder, the folder
-// itself, the files from inside it, or a zip the panel gave them earlier.
-// Detect recognises the folder layouts the PC agent knows (see
-// docs/emulators.md), and treats anything else as a plain save folder. It
-// only looks at paths; the server has already stored and hashed the files.
-package upload
+// Detect works out what a save uploaded in the browser is: which folder in
+// it is the save, and which of its files go in the account and device
+// areas of a snapshot (see docs/protocol.md, "The manifest"). People upload
+// what they have: a zip of an emulator's folder, the folder itself, the
+// files from inside it, or a zip the panel gave them earlier. Detect
+// recognises the folder layouts the PC agent knows (see docs/emulators.md),
+// and treats anything else as a plain save folder. It only looks at paths;
+// the server has already stored and hashed the files.
+//
+// Export does the reverse for a download: it lays a snapshot's files out
+// the way a tool expects them.
+package transfer
 
 import (
+	"encoding/hex"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bulgadev/transaver/internal/manifest"
@@ -239,27 +246,34 @@ var (
 
 func yuzu(game string, files []File) ([]manifest.Entry, []string, bool, error) {
 	want := titleID(game)
-	var out []manifest.Entry
+	// Each area's files, from the legacy and the newer folders. Like
+	// Eden, the newer folder wins when both exist, which is also how an
+	// Eden download from the panel (which has both) comes back in.
+	type key struct {
+		area  string
+		newer bool
+	}
+	found := map[key][]manifest.Entry{}
 	var skipped []string
 	users, titles := map[string]bool{}, map[string]bool{}
-	matched := false
 	for _, f := range files {
-		var area, user, title, rest string
+		var k key
+		var user, title, rest string
 		if m := yuzuLegacy.FindStringSubmatch(f.Path); m != nil {
-			user, title, rest = strings.ToUpper(m[1]), strings.ToUpper(m[2]), m[3]
-			area = manifest.AreaAccount
+			k.area, user, title, rest = manifest.AreaAccount, strings.ToUpper(m[1]), strings.ToUpper(m[2]), m[3]
 			if strings.Trim(user, "0") == "" {
-				area, user = manifest.AreaDevice, ""
+				k.area, user = manifest.AreaDevice, ""
 			}
 		} else if m := yuzuAccount.FindStringSubmatch(f.Path); m != nil {
-			area, user, title, rest = manifest.AreaAccount, strings.ToUpper(m[1]), strings.ToUpper(m[2]), m[3]
+			k = key{manifest.AreaAccount, true}
+			user, title, rest = swapUID(m[1]), strings.ToUpper(m[2]), m[3]
 		} else if m := yuzuDevice.FindStringSubmatch(f.Path); m != nil {
-			area, title, rest = manifest.AreaDevice, strings.ToUpper(m[1]), m[2]
+			k = key{manifest.AreaDevice, true}
+			title, rest = strings.ToUpper(m[1]), m[2]
 		} else {
 			skipped = append(skipped, f.Path)
 			continue
 		}
-		matched = true
 		// The newer folders drop the title id's last byte.
 		if want != "" && title[:14] != want[:14] {
 			return nil, nil, false, OtherGame{"switch", title}
@@ -268,15 +282,39 @@ func yuzu(game string, files []File) ([]manifest.Entry, []string, bool, error) {
 		if user != "" {
 			users[user] = true
 		}
-		out = append(out, entry(area, f, rest))
+		found[k] = append(found[k], entry(k.area, f, rest))
 	}
-	if !matched {
+	if len(found) == 0 {
 		return nil, nil, false, nil
 	}
 	if len(users) > 1 || len(titles) > 1 {
 		return nil, nil, false, ErrSeveral
 	}
+	var out []manifest.Entry
+	for _, area := range []string{manifest.AreaAccount, manifest.AreaDevice} {
+		use, drop := found[key{area, true}], found[key{area, false}]
+		if len(use) == 0 {
+			use, drop = drop, nil
+		}
+		out = append(out, use...)
+		for _, e := range drop {
+			skipped = append(skipped, "legacy copy of "+e.Path)
+		}
+	}
 	return out, skipped, true, nil
+}
+
+// swapUID converts a user id between the two spellings Eden uses: the
+// legacy folder prints it as a number, high half first, in uppercase; the
+// newer one prints its bytes in memory order, which is the reverse, in
+// lowercase. See docs/emulators.md.
+func swapUID(uid string) string {
+	b, err := hex.DecodeString(uid)
+	if err != nil || len(b) != 16 {
+		return strings.ToUpper(uid)
+	}
+	slices.Reverse(b)
+	return strings.ToUpper(hex.EncodeToString(b))
 }
 
 var (

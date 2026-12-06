@@ -182,11 +182,11 @@ The screens follow [design.md](design.md):
 - **A game** (`/games/{id}`): the choice box when two devices changed the
   save from the same version, then every version as a graph. Lane 0 is
   the current save's ancestry, and versions that weren't chosen get
-  their own lanes. Each version can be downloaded as a zip or used
-  again. Choosing, using an old version and uploading show an undo bar;
+  their own lanes. Each version can be used again or downloaded, as
+  transaver's zip or laid out for JKSV, Eden or Cemu. Choosing, using an old version and uploading show an undo bar;
   Undo is one more restore, so history stays append-only.
 - **Upload a save** (`/games/{id}/upload`): a zip or a folder becomes the
-  current save. See [upload.md](upload.md). Pinning is in the
+  current save. See [transfer.md](transfer.md). Pinning is in the
   store and the API but not shown, as nothing prunes versions yet.
 - **Devices** (`/devices`): linked devices, each with its profiles and
   whether each one syncs (or, with several players, whose saves it

@@ -21,7 +21,7 @@ import (
 
 	"github.com/bulgadev/transaver/internal/manifest"
 	"github.com/bulgadev/transaver/internal/store"
-	"github.com/bulgadev/transaver/internal/upload"
+	"github.com/bulgadev/transaver/internal/transfer"
 )
 
 //go:embed static
@@ -183,6 +183,10 @@ func (p *panel) game(w http.ResponseWriter, r *http.Request, a store.Account) {
 		g.Graph[i].Width = width
 	}
 	g.Undo = p.undoBar(r, a, g.Line)
+	if g.Formats, err = p.formats(ctx, a, g.Line); err != nil {
+		p.fail(w, r, err)
+		return
+	}
 	p.render(w, r, gamePage(g))
 }
 
@@ -261,7 +265,7 @@ func (p *panel) undoBar(r *http.Request, a store.Account, l store.Line) *undoBar
 		return &undoBar{Message: title + " is back to the save it had before."}
 	case "uploaded":
 		bar.Message, bar.Then = title+" now uses the save you uploaded.", "undone"
-		if name, ok := upload.Names[q.Get("from")]; ok && q.Get("from") != "plain" {
+		if name, ok := transfer.Names[q.Get("from")]; ok && q.Get("from") != "plain" {
 			bar.Message = title + " now uses the save you uploaded, read as " + name + "."
 		}
 	case "same":
@@ -365,6 +369,31 @@ func (p *panel) pin(w http.ResponseWriter, r *http.Request, a store.Account) {
 
 // download streams a snapshot as a zip, laid out with account/ and device/
 // folders. Useful for importing by hand with JKSV or SaveMii.
+// formats lists the download layouts for a game, made for the profiles
+// bound to its player.
+func (p *panel) formats(ctx context.Context, a store.Account, l store.Line) ([]transfer.Format, error) {
+	devices, err := p.Store.Devices(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	var profiles []transfer.Profile
+	for _, d := range devices {
+		if d.Revoked {
+			continue
+		}
+		ps, err := p.Store.Profiles(ctx, a.ID, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, pr := range ps {
+			if pr.PlayerID != nil && *pr.PlayerID == l.PlayerID {
+				profiles = append(profiles, transfer.Profile{LocalID: pr.LocalID, Label: pr.Label})
+			}
+		}
+	}
+	return transfer.Formats(l.GameID, profiles), nil
+}
+
 func (p *panel) download(w http.ResponseWriter, r *http.Request, a store.Account) {
 	id, err := pathID(r)
 	if err != nil {
@@ -381,17 +410,31 @@ func (p *panel) download(w http.ResponseWriter, r *http.Request, a store.Account
 		p.fail(w, r, err)
 		return
 	}
-	name := fmt.Sprintf("%s-%s-%d.zip", strings.ReplaceAll(l.GameID, ":", "-"), l.PlayerName, snap.ID)
+	format := r.URL.Query().Get("for")
+	layout, err := transfer.Export(format, l.GameID)
+	if err != nil {
+		p.fail(w, r, store.ErrNotFound)
+		return
+	}
+	// The name starts with the game id, so an upload of it to the wrong
+	// game is caught (transfer.CheckName).
+	name := fmt.Sprintf("%s-%s-%d", strings.ReplaceAll(l.GameID, ":", "-"), l.PlayerName, snap.ID)
+	kind, _, _ := strings.Cut(format, ":")
+	if suffix := map[string]string{"jksv": "-jksv", "yuzu": "-eden", "cemu": "-cemu"}[kind]; suffix != "" {
+		name += suffix
+	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".zip"))
 
 	zw := zip.NewWriter(w)
 	for _, e := range snap.Manifest.Entries() {
-		if err := p.copyBlob(r.Context(), zw, e.Path, e.SHA256, snap.CreatedAt); err != nil {
-			// Headers are gone; the best we can do is log and cut the
-			// stream, which leaves the client with an invalid zip.
-			p.Log.Error("download", "snapshot", id, "path", e.Path, "error", err)
-			return
+		for _, path := range layout(e.Path) {
+			if err := p.copyBlob(r.Context(), zw, path, e.SHA256, snap.CreatedAt); err != nil {
+				// Headers are gone; the best we can do is log and cut the
+				// stream, which leaves the client with an invalid zip.
+				p.Log.Error("download", "snapshot", id, "path", e.Path, "error", err)
+				return
+			}
 		}
 	}
 	zw.Close()

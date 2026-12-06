@@ -321,3 +321,4 @@ table.profiles td:last-child { text-align: right; }
 .pickers label.button:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .uploading { color: var(--text-2); margin-top: 16px; }
 .uploading[hidden] { display: none; }
+.details .formats .sep { color: var(--text-2); margin: 0 6px; }
