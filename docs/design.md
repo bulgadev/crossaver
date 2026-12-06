@@ -28,6 +28,19 @@ code, the API and these docs.
 Buttons name their result: "Keep the Switch save", "Use this version",
 "Link the device". Not "OK", "Submit", "Keep this" or "Confirm".
 
+## Less on screen
+
+Every line of text and every control has to change what someone does
+next; if it doesn't, it goes. Explanations that only matter once belong
+in the docs, not on every visit. In practice:
+
+- No intro paragraphs under headings that only restate the heading.
+- One way to see a state: a game that needs a choice has a tag in the
+  list, not also a banner above it.
+- Rare actions are links, or live behind Details, not buttons on every
+  row.
+- Column headers only where a column isn't obvious from its content.
+
 ## Writing
 
 - Sentence case everywhere. No title case, and no capitals for emphasis.
@@ -83,9 +96,9 @@ ago". Colour never carries meaning on its own.
 
 ## Layout
 
-- A sidebar holds Games, Devices, Upload, Access tokens and Settings,
-  with the account at the bottom. Below 720 px it becomes a top bar
-  with a menu.
+- A sidebar holds Games, Devices and Settings (Upload and Access tokens
+  join when they exist), with the account at the bottom. Below 720 px it
+  becomes a top bar with a menu, which works without JavaScript.
 - Content has a max width of 1040 px.
 - Tables: at most five columns. Text is left-aligned, sizes
   right-aligned, and actions go last, as words. Below 720 px, each row
@@ -101,7 +114,8 @@ ago". Colour never carries meaning on its own.
   Under it: "The other save stays in the history."
 - **Undo bar**: after any change that can be undone, a bar at the top
   says what happened, with an "Undo" button. "Pikmin 4 now uses the
-  Switch save. Undo"
+  Switch save. Undo". Undo makes the other save current again, so it is
+  itself a new version, and devices get it on their next sync.
 - **Details toggle**: a `<details>` element holding ids, hashes and file
   lists.
 - **Code box**: link codes in Plex Mono at 28 px, with a QR code next to
@@ -109,7 +123,8 @@ ago". Colour never carries meaning on its own.
 
 ## Checks before merging a panel change
 
-1. Does every screen use only words from the vocabulary table?
+1. Does every screen use only words from the vocabulary table, and
+   nothing that "Less on screen" would cut?
 2. Does every button say what it does?
 3. Is there an empty state, and does it offer the next step?
 4. Does it work at 360 px wide?

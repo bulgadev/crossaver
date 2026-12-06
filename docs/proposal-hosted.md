@@ -6,7 +6,8 @@ passkeys, and Google and GitHub, accounts first.
 
 Done so far: accounts, per-account blobs, email sign-in, first-run
 setup, the `/link` page, passkeys, Google and GitHub sign-in (see
-[security.md](security.md#accounts-and-signing-in)).
+[security.md](security.md#accounts-and-signing-in)); the panel in the
+plain utility look, with the choice box and Undo.
 
 Based on [research/ux.md](research/ux.md),
 [research/desktop.md](research/desktop.md) and
@@ -44,8 +45,7 @@ account ─┬─ players (a person: "Ana", "Leo")
   browser suggests it in the email field, so signing in is one tap. No
   passwords.
 - **Self-host**: on the first visit to an empty server, you create the
-  owner account. Registration is closed unless the owner opens it. The
-  admin token printed in the logs goes away.
+  owner account. Registration is closed unless the owner opens it.
 - **Blobs are scoped to accounts.** A device can fetch a blob only if a
   snapshot in its own account refers to it. This closes the
   "know-the-hash" gap in [security.md](security.md). Dedup in storage

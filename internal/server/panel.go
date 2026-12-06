@@ -2,6 +2,7 @@ package server
 
 import (
 	"archive/zip"
+	"cmp"
 	"context"
 	"embed"
 	"errors"
@@ -9,12 +10,15 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/a-h/templ"
 
+	"github.com/bulgadev/transaver/internal/manifest"
 	"github.com/bulgadev/transaver/internal/store"
 )
 
@@ -49,16 +53,16 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.HandleFunc("POST /login/passkey", p.passkeySignIn)
 	mux.HandleFunc("GET /login/{provider}", p.oauthStart)
 	mux.HandleFunc("GET /login/{provider}/callback", p.oauthCallback)
-	mux.Handle("GET /account", p.signedIn(p.account))
+	mux.Handle("GET /settings", p.signedIn(p.settings))
 	mux.Handle("GET /passkeys/offer", p.signedIn(p.offerPasskey))
 	mux.Handle("POST /passkeys/start", p.signedIn(p.addPasskeyStart))
 	mux.Handle("POST /passkeys", p.signedIn(p.addPasskey))
 	mux.Handle("POST /passkeys/{id}/remove", p.signedIn(p.removePasskey))
 
-	mux.Handle("GET /{$}", p.signedIn(p.dashboard))
+	mux.Handle("GET /{$}", p.signedIn(p.games))
 	mux.Handle("GET /link", p.signedIn(p.linkForm))
 	mux.Handle("POST /link", p.signedIn(p.link))
-	mux.Handle("GET /lines/{id}", p.signedIn(p.line))
+	mux.Handle("GET /games/{id}", p.signedIn(p.game))
 	mux.Handle("POST /conflicts/{id}/resolve", p.signedIn(p.resolve))
 	mux.Handle("POST /snapshots/{id}/restore", p.signedIn(p.restore))
 	mux.Handle("POST /snapshots/{id}/pin", p.signedIn(p.pin))
@@ -95,44 +99,62 @@ func pathID(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-func (p *panel) dashboard(w http.ResponseWriter, r *http.Request, a store.Account) {
-	lines, err := p.Store.Lines(r.Context(), a.ID)
+func (p *panel) games(w http.ResponseWriter, r *http.Request, a store.Account) {
+	ctx := r.Context()
+	lines, err := p.Store.Lines(ctx, a.ID)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	conflicts, err := p.Store.OpenConflicts(r.Context(), a.ID, 0)
+	players, err := p.Store.Players(ctx, a.ID)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	p.render(w, r, dashboardPage(lines, conflicts))
+	// Games that need a choice go first, until it's made.
+	slices.SortStableFunc(lines, func(x, y store.Line) int {
+		return cmp.Compare(min(y.OpenConflicts, 1), min(x.OpenConflicts, 1))
+	})
+	p.render(w, r, gamesPage(lines, len(players) > 1))
 }
 
-func (p *panel) line(w http.ResponseWriter, r *http.Request, a store.Account) {
+func (p *panel) game(w http.ResponseWriter, r *http.Request, a store.Account) {
 	id, err := pathID(r)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
 	ctx := r.Context()
-	l, err := p.Store.LineByID(ctx, a.ID, id)
+	g := gameView{}
+	if g.Line, err = p.Store.LineByID(ctx, a.ID, id); err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	players, err := p.Store.Players(ctx, a.ID)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
+	g.Multi = len(players) > 1
 	conflicts, err := p.Store.OpenConflicts(ctx, a.ID, id)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	history, err := p.Store.History(ctx, a.ID, id)
-	if err != nil {
+	if g.History, err = p.Store.History(ctx, a.ID, id); err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	nodes := make([]graphNode, len(history))
-	for i, s := range history {
+	for _, c := range conflicts {
+		ch, err := p.choice(ctx, a, g.Line, c)
+		if err != nil {
+			p.fail(w, r, err)
+			return
+		}
+		g.Choices = append(g.Choices, ch)
+	}
+	nodes := make([]graphNode, len(g.History))
+	for i, s := range g.History {
 		nodes[i] = graphNode{ID: s.ID}
 		if s.ParentID != nil {
 			nodes[i].Parent = *s.ParentID
@@ -142,10 +164,102 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request, a store.Account) {
 		}
 	}
 	var headID int64
-	if l.Head != nil {
-		headID = l.Head.ID
+	if g.Line.Head != nil {
+		headID = g.Line.Head.ID
 	}
-	p.render(w, r, linePage(l, conflicts, history, layoutGraph(nodes, headID)))
+	g.Graph = layoutGraph(nodes, headID)
+	// One width for every row, so the versions line up beside the graph.
+	width := 0
+	for _, row := range g.Graph {
+		width = max(width, row.Width)
+	}
+	for i := range g.Graph {
+		g.Graph[i].Width = width
+	}
+	g.Undo = p.undoBar(r, a, g.Line)
+	p.render(w, r, gamePage(g))
+}
+
+// choice gathers what the choice box shows for one conflict: both sides,
+// and how many files each changed since the version they share.
+func (p *panel) choice(ctx context.Context, a store.Account, l store.Line, c store.Conflict) (choice, error) {
+	ch := choice{ID: c.ID, Device: c.DeviceName, Branch: c.Branch}
+	if l.Head == nil {
+		return ch, nil
+	}
+	head, err := p.Store.Snapshot(ctx, a.ID, l.Head.ID)
+	if err != nil {
+		return ch, err
+	}
+	head.DeviceName, head.ProfileLabel = l.Head.DeviceName, l.Head.ProfileLabel
+	ch.Head = head
+	branch, err := p.Store.Snapshot(ctx, a.ID, c.Branch.ID)
+	if err != nil {
+		return ch, err
+	}
+	branch.DeviceName, branch.ProfileLabel = c.Branch.DeviceName, c.Branch.ProfileLabel
+	ch.Branch = branch
+	if branch.ParentID != nil {
+		base, err := p.Store.Snapshot(ctx, a.ID, *branch.ParentID)
+		if err != nil {
+			return ch, err
+		}
+		ch.HeadDiff = changed(base.Manifest, head.Manifest)
+		ch.BranchDiff = changed(base.Manifest, branch.Manifest)
+	}
+	return ch, nil
+}
+
+// changed says how many files differ between two versions.
+func changed(from, to manifest.Manifest) string {
+	before := map[string]string{}
+	for _, e := range from.Entries() {
+		before[e.Path] = e.SHA256
+	}
+	n := 0
+	for _, e := range to.Entries() {
+		if h, ok := before[e.Path]; !ok || h != e.SHA256 {
+			n++
+		}
+		delete(before, e.Path)
+	}
+	n += len(before) // removed
+	if n == 0 {
+		return "no files changed"
+	}
+	return plural(n, "file", "files") + " changed"
+}
+
+// undoBar describes what the last change did, from the parameters the
+// restore and choose handlers redirect with: ?did=…&undo=<version>.
+func (p *panel) undoBar(r *http.Request, a store.Account, l store.Line) *undoBar {
+	q := r.URL.Query()
+	title, device := l.DisplayTitle(), q.Get("device")
+	bar := &undoBar{}
+	if id, err := strconv.ParseInt(q.Get("undo"), 10, 64); err == nil {
+		if s, err := p.Store.Snapshot(r.Context(), a.ID, id); err == nil && s.LineID == l.ID {
+			bar.UndoID = s.ID
+		}
+	}
+	switch q.Get("did") {
+	case "restored":
+		// Undo goes back to the save that was current.
+		bar.Message, bar.Then = title+" now uses an earlier version.", "undone"
+	case "kept-current":
+		// The current save stays; Undo takes the device's instead.
+		bar.Message, bar.Then, bar.Device = "Kept the current save of "+title+".", "switched", device
+	case "kept-device", "switched":
+		// The device's save is current; Undo goes back to the other.
+		bar.Message, bar.Then = title+" now uses the "+device+" save.", "undone"
+	case "undone":
+		return &undoBar{Message: title + " is back to the save it had before."}
+	default:
+		return nil
+	}
+	if bar.UndoID == 0 {
+		bar.Then = ""
+	}
+	return bar
 }
 
 func (p *panel) resolve(w http.ResponseWriter, r *http.Request, a store.Account) {
@@ -154,13 +268,37 @@ func (p *panel) resolve(w http.ResponseWriter, r *http.Request, a store.Account)
 		p.fail(w, r, err)
 		return
 	}
-	snap, err := p.Store.ResolveConflict(r.Context(), a.ID, id, r.FormValue("keep") == "branch")
+	ctx := r.Context()
+	keepBranch := r.FormValue("keep") == "branch"
+	// Find both sides before choosing, so the undo bar can offer the
+	// one that wasn't kept.
+	var other int64
+	var device string
+	if cs, err := p.Store.OpenConflicts(ctx, a.ID, 0); err == nil {
+		for _, c := range cs {
+			if c.ID != id {
+				continue
+			}
+			device = c.DeviceName
+			other = c.Branch.ID
+			if keepBranch {
+				if l, err := p.Store.LineByID(ctx, a.ID, c.LineID); err == nil && l.Head != nil {
+					other = l.Head.ID
+				}
+			}
+		}
+	}
+	snap, err := p.Store.ResolveConflict(ctx, a.ID, id, keepBranch)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
 	p.Log.Info("conflict resolved", "conflict", id, "keep", r.FormValue("keep"), "snapshot", snap.ID)
-	http.Redirect(w, r, fmt.Sprintf("/lines/%d", snap.LineID), http.StatusSeeOther)
+	q := url.Values{"did": {"kept-current"}, "undo": {strconv.FormatInt(other, 10)}, "device": {device}}
+	if keepBranch {
+		q.Set("did", "kept-device")
+	}
+	http.Redirect(w, r, fmt.Sprintf("/games/%d?%s", snap.LineID, q.Encode()), http.StatusSeeOther)
 }
 
 func (p *panel) restore(w http.ResponseWriter, r *http.Request, a store.Account) {
@@ -174,7 +312,24 @@ func (p *panel) restore(w http.ResponseWriter, r *http.Request, a store.Account)
 		p.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/lines/%d", snap.LineID), http.StatusSeeOther)
+	q := url.Values{"did": {"restored"}}
+	switch r.FormValue("then") {
+	case "undone":
+		q.Set("did", "undone")
+	case "switched":
+		// Undoing "keep the current save": the device's save is now
+		// current, and Undo again goes back.
+		q.Set("did", "switched")
+		q.Set("device", r.FormValue("device"))
+		if snap.ParentID != nil {
+			q.Set("undo", strconv.FormatInt(*snap.ParentID, 10))
+		}
+	default:
+		if snap.ParentID != nil {
+			q.Set("undo", strconv.FormatInt(*snap.ParentID, 10))
+		}
+	}
+	http.Redirect(w, r, fmt.Sprintf("/games/%d?%s", snap.LineID, q.Encode()), http.StatusSeeOther)
 }
 
 func (p *panel) pin(w http.ResponseWriter, r *http.Request, a store.Account) {
@@ -192,7 +347,7 @@ func (p *panel) pin(w http.ResponseWriter, r *http.Request, a store.Account) {
 		p.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/lines/%d", snap.LineID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/games/%d", snap.LineID), http.StatusSeeOther)
 }
 
 // download streams a snapshot as a zip, laid out with account/ and device/
@@ -313,51 +468,42 @@ func (p *panel) addPlayer(w http.ResponseWriter, r *http.Request, a store.Accoun
 
 // Helpers used by the templates.
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, many)
-}
-
-func ago(t time.Time) string {
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return plural(int(d.Minutes()), "minute", "minutes") + " ago"
-	case d < 48*time.Hour:
-		return plural(int(d.Hours()), "hour", "hours") + " ago"
-	case d < 60*24*time.Hour:
-		return plural(int(d.Hours()/24), "day", "days") + " ago"
-	default:
-		return t.Format("2 Jan 2006")
-	}
-}
-
+// size is a file size in the units people know from their phones.
 func size(n int64) string {
 	switch {
-	case n < 1024:
-		return fmt.Sprintf("%d B", n)
-	case n < 1024*1024:
-		return fmt.Sprintf("%.1f KiB", float64(n)/1024)
+	case n < 1000:
+		return fmt.Sprintf("%d bytes", n)
+	case n < 1000*1000:
+		return fmt.Sprintf("%.0f KB", float64(n)/1000)
+	case n < 10*1000*1000:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1000*1000))
 	default:
-		return fmt.Sprintf("%.1f MiB", float64(n)/(1024*1024))
+		return fmt.Sprintf("%.0f MB", float64(n)/(1000*1000))
 	}
 }
 
-// source says where a snapshot came from.
-func source(s store.Snapshot) string {
+// sentFrom says where a version came from, in the panel's words.
+func sentFrom(s store.Snapshot) string {
 	switch {
 	case s.ProfileID == nil && s.MergeParentID != nil:
-		return "Conflict resolved"
+		return "Chosen in the panel"
 	case s.ProfileID == nil:
-		return "Restored in the panel"
+		return "Earlier version used again"
 	case s.ProfileLabel != "":
 		return s.DeviceName + " · " + s.ProfileLabel
 	default:
 		return s.DeviceName
+	}
+}
+
+func providerName(id string) string {
+	switch id {
+	case "google":
+		return "Google"
+	case "github":
+		return "GitHub"
+	default:
+		return id
 	}
 }
 

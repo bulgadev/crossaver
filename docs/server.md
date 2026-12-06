@@ -157,27 +157,38 @@ state, and two devices committing at once are serialised, not raced.
 ## Panel
 
 templ components rendered on the server, with htmx for the parts that
-update in place. There's no build step for the browser: htmx is vendored
-in `internal/server/static`.
+update in place. There's no build step for the browser. Everything it
+loads is in `internal/server/static`: htmx, the IBM Plex fonts (so the
+panel makes no third-party requests), the stylesheet, and two small
+scripts. `panel.js` saves the browser's timezone in a cookie, so the
+server can write times like "today 18:42" in the viewer's zone (the
+binary embeds `time/tzdata`, since the Docker image has no zoneinfo).
+`passkeys.js` runs the passkey buttons, which the server renders hidden
+and the script shows only in browsers that support passkeys.
+
+The screens follow [design.md](design.md):
 
 - **Sign in**: `/setup`, `/login`, `/login/code`, `/login/verify`,
   `/login/passkey`, and `/login/google` or `/login/github` with their
   `/callback`. See [security.md](security.md#accounts-and-signing-in).
-- **Account** (`/account`): the email address, and passkeys to add or
-  remove. The passkey buttons are run by `static/passkeys.js`, the
-  panel's only script besides htmx; the server renders them hidden, and
-  the script shows them only in browsers that support passkeys.
-- **Dashboard**: open conflicts first, then every line with its player,
-  latest snapshot and the device it came from.
+- **Games** (`/`): every game, those that need a choice first, with when
+  it was last saved and which device sent it. The Player column appears
+  once an account has more than one player.
+- **A game** (`/games/{id}`): the choice box when two devices changed the
+  save from the same version, then every version as a graph. Lane 0 is
+  the current save's ancestry, and versions that weren't chosen get
+  their own lanes. Each version can be downloaded as a zip or used
+  again. Choosing and using an old version show an undo bar; Undo is
+  one more restore, so history stays append-only. Pinning is in the
+  store and the API but not shown, as nothing prunes versions yet.
+- **Devices** (`/devices`): linked devices, each with its profiles and
+  whether each one syncs (or, with several players, whose saves it
+  holds), plus Unlink. Adding a player is here too.
 - **Link a device** (`/link`): approves a device's code. With
   `?code=K7QM-3XRA`, the page names the device and only asks for a
   click.
-- **Line**: the history as a graph. Lane 0 is the head's ancestry, and
-  branches from conflicts get their own lanes. Snapshots can be
-  downloaded as a zip, pinned or restored. Open conflicts show both sides
-  with a button to keep each.
-- **Devices**: paired devices, each with its profiles and a player picker
-  per profile, plus an unlink button.
+- **Settings** (`/settings`): the email address, linked Google and
+  GitHub accounts, and passkeys.
 
 The templates are in `internal/server/panel.templ`. After editing it, run
 `templ generate`; the generated `panel_templ.go` is committed, so a plain

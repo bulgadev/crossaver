@@ -181,8 +181,8 @@ func TestSignInWithAPasskey(t *testing.T) {
 
 	key := newAuthenticator(t, s.url)
 	s.addPasskey(owner, key)
-	_, page = s.get(owner, "/account")
-	if !strings.Contains(page, "<td>Passkey</td>") && !strings.Contains(page, "<td>Linux</td>") {
+	_, page = s.get(owner, "/settings")
+	if !strings.Contains(page, ">Passkey</td>") && !strings.Contains(page, ">Linux</td>") {
 		// Go's client sends no browser User-Agent, so the name falls back.
 		t.Fatalf("the account page doesn't list the passkey:\n%s", page)
 	}
@@ -258,7 +258,7 @@ func TestPasskeysFromElsewhereAreRefused(t *testing.T) {
 	// Removed passkeys stop working.
 	keys, _ := s.store.Passkeys(t.Context(), 1)
 	resp, _ := s.post(owner, "/passkeys/"+b64.EncodeToString(keys[0].ID)+"/remove", nil)
-	wantRedirect(t, resp, "/account")
+	wantRedirect(t, resp, "/settings")
 	if _, status, _ := s.signInWith(key, "/"); status != http.StatusUnauthorized {
 		t.Fatalf("removed passkey: %d", status)
 	}
@@ -285,7 +285,7 @@ func TestPasskeysNeedASecureAddress(t *testing.T) {
 	// At an IP address over HTTP, the panel doesn't offer passkeys at all.
 	s := newSite(t, false)
 	b := s.setUp("me@example.com")
-	if _, page := s.get(b, "/account"); !strings.Contains(page, "Passkeys only work when") {
+	if _, page := s.get(b, "/settings"); !strings.Contains(page, "Passkeys only work when") {
 		t.Fatal("the account page doesn't explain why there are no passkeys")
 	}
 	if status, _ := s.postJSON(b, "/passkeys/start", nil); status != http.StatusNotFound {

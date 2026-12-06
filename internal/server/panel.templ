@@ -4,8 +4,16 @@ import (
 	"fmt"
 	"github.com/bulgadev/transaver/internal/store"
 	"net/url"
+	"time"
 )
 
+// The panel's screens. docs/design.md has the rules they follow: the
+// vocabulary (game, version, current save, link), how times are shown,
+// and the two marked states (needs a choice, problem).
+
+// page is the frame around every screen. With nav set, it's the signed-in
+// layout: a sidebar, which becomes a top bar with a menu on narrow
+// screens. Without, it's a single centred column for signing in.
 templ page(title string, nav string) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -15,54 +23,109 @@ templ page(title string, nav string) {
 			<title>{ title } · transaver</title>
 			<link rel="stylesheet" href="/static/style.css"/>
 			<script src="/static/htmx.min.js" defer></script>
+			<script src="/static/panel.js" defer></script>
 			<script src="/static/passkeys.js" defer></script>
 		</head>
 		<body hx-boost="true">
-			<header class="top">
-				<a class="brand" href="/">transaver</a>
-				if nav != "" {
-					<nav>
-						<a href="/" class={ templ.KV("on", nav == "saves") }>Saves</a>
-						<a href="/devices" class={ templ.KV("on", nav == "devices") }>Devices</a>
-						<a href="/account" class={ templ.KV("on", nav == "account") }>Account</a>
-						<form method="post" action="/logout"><button class="link">Sign out</button></form>
-					</nav>
-				}
-			</header>
-			<main>
-				{ children... }
-			</main>
+			if nav != "" {
+				<div class="shell">
+					<aside class="sidebar">
+						<a class="brand" href="/">transaver</a>
+						@navLinks(nav)
+						@accountBox()
+					</aside>
+					<header class="topbar">
+						<a class="brand" href="/">transaver</a>
+						<details class="menu">
+							<summary>Menu</summary>
+							<div class="menu-panel">
+								@navLinks(nav)
+								@accountBox()
+							</div>
+						</details>
+					</header>
+					<main>
+						{ children... }
+					</main>
+				</div>
+			} else {
+				<main class="single">
+					<a class="brand" href="/">transaver</a>
+					{ children... }
+				</main>
+			}
 		</body>
 	</html>
 }
 
+templ navLinks(nav string) {
+	<nav aria-label="Main">
+		<a href="/" aria-current?={ nav == "games" }>Games</a>
+		<a href="/devices" aria-current?={ nav == "devices" }>Devices</a>
+		<a href="/settings" aria-current?={ nav == "settings" }>Settings</a>
+	</nav>
+}
+
+templ accountBox() {
+	if a, ok := accountFrom(ctx); ok {
+		<div class="account-box">
+			<span class="email" title={ a.Email }>{ a.Email }</span>
+			<form method="post" action="/logout"><button class="link">Sign out</button></form>
+		</div>
+	}
+}
+
+// timeAt shows a moment in a history list; timeAgo shows a recency fact.
+templ timeAt(t time.Time) {
+	<time datetime={ machineTime(t) } title={ exact(ctx, t) }>{ when(ctx, t) }</time>
+}
+
+templ timeAgo(t time.Time) {
+	<time datetime={ machineTime(t) } title={ exact(ctx, t) }>{ ago(t) }</time>
+}
+
+templ iconWarning() {
+	<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8.9 1.5a1 1 0 0 0-1.8 0L.6 13.5A1 1 0 0 0 1.5 15h13a1 1 0 0 0 .9-1.5L8.9 1.5ZM7.25 5.5h1.5v4.5h-1.5V5.5Zm0 5.75h1.5v1.5h-1.5v-1.5Z"></path></svg>
+}
+
+templ iconProblem() {
+	<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0Zm-.75 3.5h1.5v5.5h-1.5V3.5Zm0 7h1.5V12h-1.5v-1.5Z"></path></svg>
+}
+
+// ----- Signing in -----
+
 templ setupPage(code, email, problem string) {
 	@page("Set up", "") {
-		<section class="card narrow">
+		<section class="box">
 			<h1>Set up this server</h1>
-			<p class="muted">You're creating the owner account. Whoever runs the server is the owner, and their saves go in this account.</p>
 			<form method="post" action="/setup" hx-boost="false">
 				<label for="code">Setup code</label>
-				<input id="code" name="code" value={ code } placeholder="K7QM-3XRA" autocomplete="off" required/>
-				<p class="muted small">It's in the server's log, next to the address of this page.</p>
+				<input id="code" name="code" value={ code } placeholder="K7QM-3XRA" autocomplete="off" class="mono" required/>
+				<p class="hint">It's in the server's log, next to the address of this page.</p>
 				<label for="email">Your email address</label>
 				<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus?={ code != "" }/>
-				<p class="muted small">You sign in with it. If this server can't send email, sign in later with <code>transaver-server login-link</code>.</p>
 				if problem != "" {
-					<p class="error">{ problem }</p>
+					@problemText(problem)
 				}
-				<button>Create the owner account</button>
+				<button class="primary">Create the owner account</button>
 			</form>
 		</section>
 	}
 }
 
+templ problemText(text string) {
+	<p class="problem" role="alert">
+		@iconProblem()
+		{ text }
+	</p>
+}
+
 templ loginPage(o loginOptions, email, next, problem string) {
 	@page("Sign in", "") {
-		<section class="card narrow">
+		<section class="box">
 			<h1>Sign in</h1>
 			if problem != "" {
-				<p class="error">{ problem }</p>
+				@problemText(problem)
 			}
 			if len(o.Providers) > 0 {
 				<div class="providers">
@@ -86,12 +149,12 @@ templ loginPage(o loginOptions, email, next, problem string) {
 					} else {
 						<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus?={ len(o.Providers) == 0 }/>
 					}
-					<button>Email me a sign-in link</button>
+					<button class="primary">Email me a sign-in link</button>
 				</form>
 				if o.Passkeys {
 					<div class="passkey-alt" data-passkey-only hidden>
-						<button type="button" class="ghost" data-passkey="signin" data-next={ next }>Sign in with a passkey</button>
-						<p class="error" data-passkey-status hidden></p>
+						<button type="button" data-passkey="signin" data-next={ next }>Sign in with a passkey</button>
+						<p class="problem" data-passkey-status hidden></p>
 					</div>
 				}
 			} else {
@@ -99,8 +162,8 @@ templ loginPage(o loginOptions, email, next, problem string) {
 				// comes first, and the command line is the fallback.
 				if o.Passkeys {
 					<div data-passkey-only hidden>
-						<button type="button" class="wide" data-passkey="signin" data-next={ next }>Sign in with a passkey</button>
-						<p class="error" data-passkey-status hidden></p>
+						<button type="button" class="primary" data-passkey="signin" data-next={ next }>Sign in with a passkey</button>
+						<p class="problem" data-passkey-status hidden></p>
 						<h2 class="then">No passkey on this device?</h2>
 					</div>
 				}
@@ -125,7 +188,7 @@ templ providerLogo(id string) {
 
 templ codePage(email, next, problem string) {
 	@page("Check your email", "") {
-		<section class="card narrow">
+		<section class="box">
 			<h1>Check your email</h1>
 			if email != "" {
 				<p>We sent a sign-in link to <strong>{ email }</strong>. Open it on any device, or type the code from the email here.</p>
@@ -135,184 +198,208 @@ templ codePage(email, next, problem string) {
 			<form method="post" action="/login/code" hx-boost="false">
 				<input type="hidden" name="next" value={ next }/>
 				<label for="code">Code</label>
-				<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123 456" class="mono" required autofocus/>
+				<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123 456" class="mono code-input" required autofocus/>
 				if problem != "" {
-					<p class="error">{ problem }</p>
+					@problemText(problem)
 				}
-				<button>Sign in</button>
+				<button class="primary">Sign in</button>
 			</form>
-			<p class="muted small">Nothing arrived after a minute? Check spam, or <a href={ templ.SafeURL("/login?next=" + next) }>try another address</a>.</p>
+			<p class="hint">Nothing arrived after a minute? Check spam, or <a href={ templ.SafeURL("/login?next=" + url.QueryEscape(next)) }>try another address</a>.</p>
 		</section>
 	}
 }
 
 templ verifyPage(token, next string) {
 	@page("Sign in", "") {
-		<section class="card narrow">
+		<section class="box">
 			<h1>Sign in to transaver</h1>
 			<form method="post" action="/login/verify" hx-boost="false">
 				<input type="hidden" name="t" value={ token }/>
 				<input type="hidden" name="next" value={ next }/>
-				<button autofocus>Sign in</button>
+				<button class="primary" autofocus>Sign in</button>
 			</form>
-			<p class="muted small">This extra step is here because some email services open links to scan them, which would use up the link before you do.</p>
 		</section>
 	}
 }
 
-templ linkPage(pending *store.PendingPairing, code, problem string) {
-	@page("Link a device", "devices") {
-		<section class="card narrow">
-			<h1>Link a device</h1>
-			if pending != nil {
-				<p><strong>{ pending.Name }</strong> <span class="muted">({ pending.Kind })</span> wants to sync saves with your account.</p>
-				<form method="post" action="/link" hx-boost="false">
-					<input type="hidden" name="code" value={ pending.Code }/>
-					<p class="mono">{ pending.Code }</p>
-					<p class="muted small">Check that the device shows the same code.</p>
-					<button>Link { pending.Name }</button>
-				</form>
+templ passkeyOfferPage(canEmail bool, next string) {
+	@page("Sign in faster", "") {
+		<section class="box" data-passkey-offer={ next }>
+			<h1>Sign in faster next time</h1>
+			if canEmail {
+				<p>Add a passkey and you'll sign in with this device's fingerprint, face or screen lock instead of waiting for an email.</p>
 			} else {
-				<p class="muted">Start linking on the device. It shows a code; type it here.</p>
-				<form method="post" action="/link" hx-boost="false">
-					<label for="code">Code from the device</label>
-					<input id="code" name="code" value={ code } placeholder="K7QM-3XRA" autocomplete="off" class="mono" required autofocus/>
-					if problem != "" {
-						<p class="error">{ problem }</p>
-					}
-					<button>Link the device</button>
-				</form>
+				<p>Add a passkey and you'll sign in with this device's fingerprint, face or screen lock, with no command to run on the server.</p>
 			}
+			<div data-passkey-only hidden>
+				<button type="button" class="primary" data-passkey="add" data-next={ next }>Add a passkey</button>
+				<p class="problem" data-passkey-status hidden></p>
+			</div>
+			<p><a href={ templ.SafeURL(next) }>Not now</a></p>
 		</section>
 	}
 }
 
-templ linkedPage(p store.PendingPairing) {
-	@page("Device linked", "devices") {
-		<section class="card narrow">
-			<h1>{ p.Name } is linked</h1>
-			<p>It continues on its own in a few seconds. Next, its profiles show up on the <a href="/devices">Devices</a> page, where you choose whose saves each one holds.</p>
-		</section>
-	}
-}
+// ----- Games -----
 
-templ dashboardPage(lines []store.Line, conflicts []store.Conflict) {
-	@page("Saves", "saves") {
-		<p><a class="button" href="/link">Link a device</a></p>
-		if len(conflicts) > 0 {
-			<section class="card warn">
-				<h2>{ plural(len(conflicts), "conflict", "conflicts") } waiting for you</h2>
-				<p class="muted">Two devices played from the same point. Nothing was overwritten; pick which save continues.</p>
-				<ul class="plain">
-					for _, c := range conflicts {
-						<li><a href={ templ.SafeURL(fmt.Sprintf("/lines/%d", c.LineID)) }>{ c.DeviceName } · { c.ProfileLabel }</a> <span class="muted">{ ago(c.OpenedAt) }</span></li>
-					}
-				</ul>
+templ gamesPage(lines []store.Line, multi bool) {
+	@page("Games", "games") {
+		<div class="pagehead">
+			<h1>Games</h1>
+		</div>
+		if len(lines) == 0 {
+			<section class="empty">
+				<h2>No games yet</h2>
+				<p>Games show up here after a linked device syncs. Link your Switch, Wii U or PC first.</p>
+				<a class="button primary" href="/link">Link a device</a>
 			</section>
-		}
-		<section class="card">
-			<h2>Saves</h2>
-			if len(lines) == 0 {
-				<p class="muted">Nothing synced yet. <a href="/link">Link a device</a>, then choose whose saves its profiles hold on the Devices page. Saves show up here after its next sync.</p>
-			} else {
-				<table class="lines">
-					<thead><tr><th>Game</th><th>Player</th><th>Latest</th><th>From</th><th class="num">Versions</th></tr></thead>
-					<tbody>
-						for _, l := range lines {
-							<tr>
-								<td>
-									<a href={ templ.SafeURL(fmt.Sprintf("/lines/%d", l.ID)) }>{ l.DisplayTitle() }</a>
-									if l.OpenConflicts > 0 {
-										<span class="badge warn">conflict</span>
-									}
-									if l.GameTitle != "" {
-										<div class="muted mono small">{ l.GameID }</div>
-									}
-								</td>
-								<td>{ l.PlayerName }</td>
-								<td>
-									if l.Head != nil {
-										{ ago(l.Head.CreatedAt) }
-									}
-								</td>
-								<td>
-									if l.Head != nil {
-										{ source(*l.Head) }
-									}
-								</td>
-								<td class="num">{ fmt.Sprint(l.Snapshots) }</td>
-							</tr>
+		} else {
+			<table class="list">
+				<thead>
+					<tr>
+						<th>Game</th>
+						if multi {
+							<th>Player</th>
 						}
-					</tbody>
-				</table>
-			}
-		</section>
+						<th>Last saved</th>
+						<th>Sent from</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, l := range lines {
+						<tr>
+							<td class="main">
+								<a href={ templ.SafeURL(fmt.Sprintf("/games/%d", l.ID)) }>{ l.DisplayTitle() }</a>
+								if l.OpenConflicts > 0 {
+									<span class="tag warn">
+										@iconWarning()
+										Needs a choice
+									</span>
+								}
+							</td>
+							if multi {
+								<td>{ l.PlayerName }</td>
+							}
+							<td>
+								if l.Head != nil {
+									@timeAgo(l.Head.CreatedAt)
+								}
+							</td>
+							<td class="muted">
+								if l.Head != nil {
+									{ sentFrom(*l.Head) }
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
 	}
 }
 
-templ linePage(l store.Line, conflicts []store.Conflict, history []store.Snapshot, rows []GraphRow) {
-	@page(l.DisplayTitle(), "saves") {
-		<p class="crumbs"><a href="/">Saves</a> /</p>
-		<h1>{ l.DisplayTitle() } <span class="muted">· { l.PlayerName }</span></h1>
-		<p class="muted mono small">{ l.GameID }</p>
-		for _, c := range conflicts {
-			<section class="card warn">
-				<h2>Conflict with { c.DeviceName }</h2>
-				<p class="muted">Both saves are kept whatever you choose. The other one stays in the history below.</p>
-				<div class="versus">
-					if l.Head != nil {
-						@conflictSide("Current save", *l.Head, c.ID, "head")
-					}
-					@conflictSide("From "+c.DeviceName, c.Branch, c.ID, "branch")
-				</div>
-			</section>
+// gameView is everything the game page shows.
+type gameView struct {
+	Line    store.Line
+	Multi   bool // the account has more than one player
+	Choices []choice
+	History []store.Snapshot
+	Graph   []GraphRow
+	Undo    *undoBar
+}
+
+// choice is one "needs a choice" box: the current save against what one
+// device made from an older version.
+type choice struct {
+	ID                   int64
+	Device               string
+	Head, Branch         store.Snapshot
+	HeadDiff, BranchDiff string // "2 files changed", or "" when unknown
+}
+
+// undoBar reports a change that just happened, with a way back.
+type undoBar struct {
+	Message string
+	UndoID  int64  // the version Undo makes current; 0 for no Undo button
+	Then    string // what the bar says after Undo: "undone" or "switched"
+	Device  string // for "switched": whose save that is
+}
+
+func (g gameView) isHead(s store.Snapshot) bool { return g.Line.Head != nil && g.Line.Head.ID == s.ID }
+
+templ gamePage(g gameView) {
+	@page(g.Line.DisplayTitle(), "games") {
+		<p class="crumbs"><a href="/">Games</a></p>
+		<div class="pagehead">
+			<h1>
+				{ g.Line.DisplayTitle() }
+				if g.Multi {
+					<span class="sub">{ g.Line.PlayerName }</span>
+				}
+			</h1>
+		</div>
+		if g.Undo != nil {
+			<div class="undo" role="status">
+				<p>{ g.Undo.Message }</p>
+				if g.Undo.Then != "" {
+					<form method="post" action={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/restore", g.Undo.UndoID)) }>
+						<input type="hidden" name="then" value={ g.Undo.Then }/>
+						<input type="hidden" name="device" value={ g.Undo.Device }/>
+						<button>Undo</button>
+					</form>
+				}
+			</div>
 		}
-		<section class="card">
-			<h2>History</h2>
-			<table class="history">
+		for _, c := range g.Choices {
+			@choiceBox(g.Line, c)
+		}
+		<section>
+			<h2>Versions</h2>
+			<table class="versions">
 				<tbody>
-					for i, s := range history {
-						<tr class={ templ.KV("head", l.Head != nil && s.ID == l.Head.ID) }>
-							<td class="graph">@graphCell(rows[i], l.Head != nil && s.ID == l.Head.ID)</td>
-							<td>
+					for i, s := range g.History {
+						<tr class={ templ.KV("current", g.isHead(s)) }>
+							<td class="graph">
+								@graphCell(g.Graph[i], g.isHead(s))
+							</td>
+							<td class="main">
 								<div>
-									<strong>{ source(s) }</strong>
-									if l.Head != nil && s.ID == l.Head.ID {
-										<span class="badge">current</span>
-									}
-									if s.MergeParentID != nil {
-										<span class="badge">resolved</span>
+									<strong>{ sentFrom(s) }</strong>
+									if g.isHead(s) {
+										<span class="tag">Current save</span>
 									}
 									if s.Pinned {
-										<span class="badge pin">pinned</span>
+										<span class="tag">Pinned</span>
 									}
 								</div>
-								<div class="muted small">
-									{ ago(s.CreatedAt) } · { plural(s.FileCount, "file", "files") }, { size(s.TotalSize) }
-									if s.GameVersion != "" {
-										· v{ s.GameVersion }
-									}
+								<div class="muted">
+									@timeAt(s.CreatedAt)
+									{ " · " + plural(s.FileCount, "file", "files") + ", " + size(s.TotalSize) }
 									if s.Note != "" {
-										· { s.Note }
+										{ " · " + s.Note }
 									}
 								</div>
+								<details class="details">
+									<summary>Details</summary>
+									<dl>
+										<dt>Version</dt>
+										<dd class="mono">{ fmt.Sprint(s.ID) }</dd>
+										if s.GameVersion != "" {
+											<dt>Game update</dt>
+											<dd class="mono">{ s.GameVersion }</dd>
+										}
+										<dt>Content hash</dt>
+										<dd class="mono hash">{ s.ContentHash }</dd>
+									</dl>
+								</details>
 							</td>
 							<td class="actions">
-								<a class="button small ghost" href={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/download", s.ID)) } hx-boost="false">Download</a>
-								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/pin", s.ID)) } class="inline">
-									if s.Pinned {
-										<button class="small ghost">Unpin</button>
-									} else {
-										<input type="hidden" name="pin" value="1"/>
-										<button class="small ghost">Pin</button>
-									}
-								</form>
-								if l.Head == nil || s.ID != l.Head.ID {
-									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/restore", s.ID)) } class="inline"
-										hx-confirm="Make this the current save? Devices will download it on their next sync. Nothing is deleted.">
-										<button class="small">Restore</button>
+								if !g.isHead(s) {
+									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/restore", s.ID)) }>
+										<button>Use this version</button>
 									</form>
 								}
+								<a class="action-link" href={ templ.SafeURL(fmt.Sprintf("/snapshots/%d/download", s.ID)) } hx-boost="false">Download</a>
 							</td>
 						</tr>
 					}
@@ -322,18 +409,33 @@ templ linePage(l store.Line, conflicts []store.Conflict, history []store.Snapsho
 	}
 }
 
-templ conflictSide(title string, s store.Snapshot, conflictID int64, keep string) {
-	<div class="side">
-		<h3>{ title }</h3>
-		<p>{ source(s) }</p>
-		<p class="muted small">{ ago(s.CreatedAt) } · { plural(s.FileCount, "file", "files") }, { size(s.TotalSize) }
-			if s.GameVersion != "" {
-				· v{ s.GameVersion }
-			}
-		</p>
-		<form method="post" action={ templ.SafeURL(fmt.Sprintf("/conflicts/%d/resolve", conflictID)) }>
+templ choiceBox(l store.Line, c choice) {
+	<section class="choice" aria-labelledby={ fmt.Sprintf("choice-%d", c.ID) }>
+		<h2 id={ fmt.Sprintf("choice-%d", c.ID) }>
+			@iconWarning()
+			Choose which save to keep
+		</h2>
+		@choiceRow("The current save", c.Head, c.HeadDiff, c.ID, "head", "Keep the current save")
+		@choiceRow(c.Device+"'s save", c.Branch, c.BranchDiff, c.ID, "branch", "Keep the "+c.Device+" save")
+		<p class="muted">The other save stays in the versions below.</p>
+	</section>
+}
+
+templ choiceRow(name string, s store.Snapshot, diff string, id int64, keep, label string) {
+	<div class="choice-row">
+		<div>
+			<strong>{ name }</strong>
+			<div class="muted">
+				{ sentFrom(s) + " · " }
+				@timeAt(s.CreatedAt)
+				if diff != "" {
+					{ " · " + diff }
+				}
+			</div>
+		</div>
+		<form method="post" action={ templ.SafeURL(fmt.Sprintf("/conflicts/%d/resolve", id)) }>
 			<input type="hidden" name="keep" value={ keep }/>
-			<button>Keep this one</button>
+			<button>{ label }</button>
 		</form>
 	</div>
 }
@@ -347,150 +449,227 @@ templ graphCell(r GraphRow, head bool) {
 	</svg>
 }
 
+// ----- Devices -----
+
 templ devicesPage(devices []store.Device, profiles []store.Profile, players []store.Player) {
 	@page("Devices", "devices") {
-		<section class="card">
-			<h2>Players</h2>
-			<p class="muted">A player is a person. Bind each device profile to one, and that profile's saves join that player's history.</p>
-			if len(players) > 0 {
-				<p>
-					for i, p := range players {
-						if i > 0 {
-							,
-						}
-						<strong>{ p.Name }</strong>
-					}
-				</p>
+		<div class="pagehead">
+			<h1>Devices</h1>
+			if len(devices) > 0 {
+				<a class="button primary" href="/link">Link a device</a>
 			}
-			<form method="post" action="/players" class="row">
-				<input name="name" placeholder="New player name" required/>
-				<button>Add player</button>
-			</form>
-		</section>
-		<section class="card">
-			<h2>Devices</h2>
-			if len(devices) == 0 {
-				<p class="muted">No devices yet. <a href="/link">Link a device</a>: start linking on it, then type the code it shows.</p>
-			}
-			for _, d := range devices {
-				<div class={ "device", templ.KV("revoked", d.Revoked) }>
-					<div class="row spread">
-						<div>
-							<strong>{ d.Name }</strong> <span class="muted">{ d.Kind }</span>
+		</div>
+		if len(devices) == 0 {
+			<section class="empty">
+				<h2>No devices yet</h2>
+				<p>Start linking on your Switch, Wii U or PC. It shows a code; type it on the next page.</p>
+				<a class="button primary" href="/link">Link a device</a>
+			</section>
+		}
+		for _, d := range devices {
+			<section class={ "device", templ.KV("unlinked", d.Revoked) }>
+				<div class="device-head">
+					<div>
+						<h2>{ d.Name }</h2>
+						<p class="muted">
 							if d.Revoked {
-								<span class="badge">unlinked</span>
+								Unlinked
 							} else if d.LastSeenAt != nil {
-								<span class="muted small">· seen { ago(*d.LastSeenAt) }</span>
+								{ "Last synced " }
+								@timeAgo(*d.LastSeenAt)
+							} else {
+								Hasn't synced yet
 							}
-						</div>
-						if !d.Revoked {
-							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/devices/%d/revoke", d.ID)) }
-								hx-confirm={ "Unlink " + d.Name + "? It stops syncing until it is linked again. Its saves stay." }>
-								<button class="small ghost">Unlink</button>
-							</form>
-						}
+						</p>
 					</div>
-					<table class="profiles">
-						for _, p := range profiles {
-							if p.DeviceID == d.ID {
-								<tr>
-									<td>
-										{ profileName(p) }
-										<div class="muted mono small">{ p.LocalID }</div>
-									</td>
-									<td>
-										<form method="post" action={ templ.SafeURL(fmt.Sprintf("/profiles/%d/bind", p.ID)) }
-											hx-post={ fmt.Sprintf("/profiles/%d/bind", p.ID) } hx-trigger="change" hx-swap="none">
-											<select name="player">
-												<option value="" selected?={ p.PlayerID == nil }>Not synced</option>
-												for _, pl := range players {
-													<option value={ fmt.Sprint(pl.ID) } selected?={ p.PlayerID != nil && *p.PlayerID == pl.ID }>{ pl.Name }</option>
-												}
-											</select>
-										</form>
-									</td>
-								</tr>
-							}
-						}
-					</table>
+					if !d.Revoked {
+						<form method="post" action={ templ.SafeURL(fmt.Sprintf("/devices/%d/revoke", d.ID)) }
+							hx-confirm={ "Unlink " + d.Name + "? It stops syncing until it's linked again. Its saves stay." }>
+							<button>Unlink</button>
+						</form>
+					}
 				</div>
+				if !d.Revoked {
+					@profileTable(d, profiles, players)
+				}
+			</section>
+		}
+		<section class="players">
+			if len(players) > 1 {
+				<h2>Players</h2>
+				<ul class="plain">
+					for _, p := range players {
+						<li>{ p.Name }</li>
+					}
+				</ul>
+			}
+			<details class="add-player">
+				<summary>Add a player</summary>
+				<form method="post" action="/players" class="inline-form">
+					<label for="player-name">Name</label>
+					<input id="player-name" name="name" maxlength="64" required/>
+					<button>Add the player</button>
+				</form>
+			</details>
+		</section>
+	}
+}
+
+templ profileTable(d store.Device, profiles []store.Profile, players []store.Player) {
+	<table class="list profiles">
+		<tbody>
+			for _, p := range profiles {
+				if p.DeviceID == d.ID {
+					<tr>
+						<td class="main">{ profileName(p) }</td>
+						<td>
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/profiles/%d/bind", p.ID)) }
+								hx-post={ fmt.Sprintf("/profiles/%d/bind", p.ID) } hx-trigger="change" hx-swap="none">
+								<select name="player" aria-label={ "Whose saves " + profileName(p) + " holds" }>
+									<option value="" selected?={ p.PlayerID == nil }>Not synced</option>
+									if len(players) == 1 {
+										<option value={ fmt.Sprint(players[0].ID) } selected?={ p.PlayerID != nil }>Synced</option>
+									} else {
+										for _, pl := range players {
+											<option value={ fmt.Sprint(pl.ID) } selected?={ p.PlayerID != nil && *p.PlayerID == pl.ID }>{ pl.Name }</option>
+										}
+									}
+								</select>
+								<noscript><button>Save</button></noscript>
+							</form>
+						</td>
+					</tr>
+				}
+			}
+		</tbody>
+	</table>
+}
+
+templ linkPage(pending *store.PendingPairing, code, problem string) {
+	@page("Link a device", "devices") {
+		<p class="crumbs"><a href="/devices">Devices</a></p>
+		<div class="pagehead">
+			<h1>Link a device</h1>
+		</div>
+		<section class="narrow-section">
+			if pending != nil {
+				<p><strong>{ pending.Name }</strong> wants to sync saves with your account. Check it shows this code:</p>
+				<p class="code-box">{ pending.Code }</p>
+				<form method="post" action="/link" hx-boost="false">
+					<input type="hidden" name="code" value={ pending.Code }/>
+					<button class="primary">Link { pending.Name }</button>
+				</form>
+			} else {
+				<p>Start linking on the device. It shows a code; type it here.</p>
+				<form method="post" action="/link" hx-boost="false">
+					<label for="code">Code from the device</label>
+					<input id="code" name="code" value={ code } placeholder="K7QM-3XRA" autocomplete="off" autocapitalize="characters" class="mono code-input" required autofocus/>
+					if problem != "" {
+						@problemText(problem)
+					}
+					<button class="primary">Link the device</button>
+				</form>
+			}
+		</section>
+	}
+}
+
+templ linkedPage(p store.PendingPairing) {
+	@page("Device linked", "devices") {
+		<div class="pagehead">
+			<h1>{ p.Name } is linked</h1>
+		</div>
+		<section class="narrow-section">
+			<p>Next, choose which of its profiles to sync.</p>
+			<a class="button primary" href="/devices">Go to Devices</a>
+		</section>
+	}
+}
+
+// ----- Settings -----
+
+templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []store.Identity) {
+	@page("Settings", "settings") {
+		<div class="pagehead">
+			<h1>Settings</h1>
+		</div>
+		<section>
+			<h2>Email</h2>
+			<p>{ a.Email }</p>
+		</section>
+		if len(ids) > 0 {
+			<section>
+				<h2>Signs in with</h2>
+				<table class="list">
+					<tbody>
+						for _, id := range ids {
+							<tr>
+								<td class="main">{ providerName(id.Provider) }</td>
+								<td>{ id.Email }</td>
+								<td class="muted">
+									if id.LastUsedAt != nil {
+										{ "last used " }
+										@timeAgo(*id.LastUsedAt)
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</section>
+		}
+		<section>
+			<h2>Passkeys</h2>
+			<p class="muted">Sign in with your fingerprint, face or screen lock.</p>
+			if len(keys) > 0 {
+				<table class="list">
+					<thead>
+						<tr><th>Device</th><th>Added</th><th>Last used</th><th></th></tr>
+					</thead>
+					<tbody>
+						for _, k := range keys {
+							<tr>
+								<td class="main">{ k.Name }</td>
+								<td>
+									@timeAt(k.CreatedAt)
+								</td>
+								<td>
+									if k.LastUsedAt != nil {
+										@timeAgo(*k.LastUsedAt)
+									} else {
+										<span class="muted">never</span>
+									}
+								</td>
+								<td class="actions">
+									<form method="post" action={ templ.SafeURL("/passkeys/" + passkeyPathID(k) + "/remove") }
+										hx-confirm={ "Remove the passkey added on " + k.Name + "? It stops working here. Email sign-in still works." }>
+										<button>Remove</button>
+									</form>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+			if canAdd {
+				<div data-passkey-only hidden>
+					<button type="button" data-passkey="add">Add a passkey</button>
+					<p class="problem" data-passkey-status hidden></p>
+				</div>
+				<p class="muted" data-passkey-missing>This browser can't make passkeys.</p>
+			} else {
+				<p class="muted">Passkeys only work when this server is reached over HTTPS at a fixed address. Whoever runs it can set one with <code>TRANSAVER_URL</code>.</p>
 			}
 		</section>
 	}
 }
 
 templ messagePage(title, message string) {
-	@page(title, "saves") {
-		<section class="card narrow">
+	@page(title, "") {
+		<section class="box">
 			<h1>{ title }</h1>
 			<p>{ message }</p>
-			<p><a href="/">Back</a></p>
-		</section>
-	}
-}
-
-templ accountPage(a store.Account, keys []store.Passkey, canAdd bool) {
-	@page("Account", "account") {
-		<h1>Account</h1>
-		<section class="card">
-			<h2>Email</h2>
-			<p>{ a.Email }</p>
-			<p class="muted small">Sign-in links and codes are sent here.</p>
-		</section>
-		<section class="card">
-			<h2>Passkeys</h2>
-			<p class="muted">A passkey signs you in with your device's fingerprint, face or screen lock, so there's no email to wait for. Your email keeps working too.</p>
-			if len(keys) > 0 {
-				<table>
-					<tr><th>Device</th><th>Added</th><th>Last used</th><th></th></tr>
-					for _, k := range keys {
-						<tr>
-							<td>{ k.Name }</td>
-							<td><time datetime={ k.CreatedAt.UTC().Format("2006-01-02T15:04:05Z") } title={ k.CreatedAt.Format("2 Jan 2006 15:04") }>{ k.CreatedAt.Format("2 Jan 2006") }</time></td>
-							<td>
-								if k.LastUsedAt != nil {
-									<time datetime={ k.LastUsedAt.UTC().Format("2006-01-02T15:04:05Z") } title={ k.LastUsedAt.Format("2 Jan 2006 15:04") }>{ ago(*k.LastUsedAt) }</time>
-								} else {
-									<span class="muted">never</span>
-								}
-							</td>
-							<td class="num">
-								<form method="post" action={ templ.SafeURL("/passkeys/" + passkeyPathID(k) + "/remove") } class="inline">
-									<button class="small ghost">Remove</button>
-								</form>
-							</td>
-						</tr>
-					}
-				</table>
-			}
-			if canAdd {
-				<div data-passkey-only hidden>
-					<button type="button" data-passkey="add">Add a passkey</button>
-					<p class="error" data-passkey-status hidden></p>
-				</div>
-				<p class="muted small" data-passkey-missing>This browser can't make passkeys.</p>
-			} else {
-				<p class="muted small">Passkeys only work when this server is reached over HTTPS at a fixed address. Whoever runs it can set one with <code>TRANSAVER_URL</code>.</p>
-			}
-		</section>
-	}
-}
-
-templ passkeyOfferPage(canEmail bool, next string) {
-	@page("Sign in faster", "") {
-		<section class="card narrow" data-passkey-offer={ next }>
-			<h1>Sign in faster next time</h1>
-			if canEmail {
-				<p>Add a passkey and you'll sign in with this device's fingerprint, face or screen lock instead of waiting for an email.</p>
-			} else {
-				<p>Add a passkey and you'll sign in with this device's fingerprint, face or screen lock, with no command to run on the server.</p>
-			}
-			<div data-passkey-only hidden>
-				<button type="button" data-passkey="add" data-next={ next }>Add a passkey</button>
-				<p class="error" data-passkey-status hidden></p>
-			</div>
-			<p><a href={ templ.SafeURL(next) }>Not now</a></p>
-			<p class="muted small">You can add one later on the Account page.</p>
+			<p><a href="/">Back to your games</a></p>
 		</section>
 	}
 }

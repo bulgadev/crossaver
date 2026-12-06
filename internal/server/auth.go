@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -76,8 +77,17 @@ func (p *panel) signedIn(next func(http.ResponseWriter, *http.Request, store.Acc
 			http.Error(w, "cross-origin request refused", http.StatusForbidden)
 			return
 		}
+		r = withLocation(r.WithContext(context.WithValue(ctx, accountKey{}, a)))
 		next(w, r, a)
 	})
+}
+
+type accountKey struct{}
+
+// accountFrom is the signed-in account, for templates that show it.
+func accountFrom(ctx context.Context) (store.Account, bool) {
+	a, ok := ctx.Value(accountKey{}).(store.Account)
+	return a, ok
 }
 
 // sameOrigin rejects form posts from other sites. Session cookies are

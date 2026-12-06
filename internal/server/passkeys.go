@@ -246,7 +246,7 @@ func (p *panel) addPasskey(w http.ResponseWriter, r *http.Request, a store.Accou
 		return
 	}
 	p.Log.Info("passkey added", "account", a.ID)
-	writeJSON(w, http.StatusOK, passkeyAnswer{Next: "/account"})
+	writeJSON(w, http.StatusOK, passkeyAnswer{Next: "/settings"})
 }
 
 // passkeyName labels a new passkey in the account's list. Passkeys have
@@ -382,16 +382,21 @@ func (p *panel) removePasskey(w http.ResponseWriter, r *http.Request, a store.Ac
 		return
 	}
 	p.Log.Info("passkey removed", "account", a.ID)
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
-func (p *panel) account(w http.ResponseWriter, r *http.Request, a store.Account) {
+func (p *panel) settings(w http.ResponseWriter, r *http.Request, a store.Account) {
 	keys, err := p.Store.Passkeys(r.Context(), a.ID)
 	if err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	p.render(w, r, accountPage(a, keys, p.keys != nil))
+	ids, err := p.Store.Identities(r.Context(), a.ID)
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	p.render(w, r, settingsPage(a, keys, p.keys != nil, ids))
 }
 
 // offerPasskey follows an email sign-in on an account with no passkey:
