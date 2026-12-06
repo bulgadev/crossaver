@@ -40,8 +40,10 @@ plugin builds and is untested on hardware.
 
 - [server.md](server.md): running the server, the data folder, the
   database, the panel.
-- [pc-agent.md](pc-agent.md): the `transaver` command, its config, and
-  what a sync pass does.
+- [pc-agent.md](pc-agent.md): the `transaver` command, its tray, start
+  at login, its config, and what a sync pass does.
+- [releasing.md](releasing.md): cutting a release, the Windows, macOS
+  and Linux packages, the server image, and signing.
 - [emulators.md](emulators.md): Eden and the yuzu family, Ryujinx, and
   Cemu save layouts, with sources.
 - [transfer.md](transfer.md): uploading and downloading saves in the

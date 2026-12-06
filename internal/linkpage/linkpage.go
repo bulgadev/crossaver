@@ -198,7 +198,7 @@ var page = template.Must(template.New("").Parse(`<!DOCTYPE html>
 <body><main>
 {{if .Done}}
   <h1>Linked</h1>
-  <p>This computer is linked. On the panel's Devices page, choose whose saves each profile holds. You can close this tab.</p>
+  <p>This computer is linked, and transaver will start when you log in. On the panel's Devices page, choose whose saves each profile holds.</p>
 {{else if .Code}}
   <h1>Approve this code</h1>
   <p>Open the transaver panel, go to Devices, choose Link a device, and type:</p>

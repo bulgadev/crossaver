@@ -5,7 +5,18 @@ reports their profiles, and syncs every save whose profile is bound to a
 player. The code is in `cmd/transaver` and `internal/agent`, and the
 emulator layouts are in [emulators.md](emulators.md).
 
+## Install
+
+Download it from the releases page: a Windows installer, a macOS `.dmg`,
+or a Linux `.deb` or tarball ([releasing.md](releasing.md) has what's in
+each). Or build it with `make agent`.
+
 ## Use
+
+Started from a menu, the Start menu or Finder (no arguments, no
+terminal), `transaver` starts the tray. On Windows that's
+`transaver-tray.exe`, the GUI build of the same program; `transaver.exe`
+is for the command line.
 
 ```sh
 transaver tray                        # keep syncing, with a tray icon (the usual way)
@@ -34,7 +45,9 @@ page in the browser with one field, the server's address. Submitting it
 starts pairing and sends the browser on to the server's `/link` page, so
 linking is one click for someone signed in. The page is served by the
 agent on `127.0.0.1` only (see [security.md](security.md#the-agents-link-page)).
-Once the code is approved, the tray starts syncing by itself.
+Once the code is approved, the tray starts syncing by itself, and turns
+on Start at login: a linked computer that stops syncing after a restart
+is the likeliest way this goes wrong. The menu turns it off.
 
 **Notifications**, only for two things: a game that newly needs a choice,
 and the server being unreachable for three passes in a row. Each is
@@ -62,7 +75,7 @@ when you log in, with each system's mechanism for per-user programs:
 |---|---|
 | Linux | `~/.config/autostart/transaver.desktop` (XDG autostart) |
 | macOS | `~/Library/LaunchAgents/io.github.bulgadev.transaver.plist` |
-| Windows | `transaver` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| Windows | `transaver` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, running `transaver-tray.exe` when it's installed |
 
 None of these is a system service: the agent has to run as you, since
 emulator saves are in your home folder. A non-default `-config` is kept

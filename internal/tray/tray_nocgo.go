@@ -8,18 +8,19 @@ import (
 	"time"
 
 	"github.com/bulgadev/transaver/internal/agent"
+	"github.com/bulgadev/transaver/internal/autostart"
 )
 
 // Options is what the tray needs.
 type Options struct {
-	Agent     *agent.Agent
-	Link      func()
-	Linked    <-chan *agent.Agent
-	Interval  time.Duration
-	PanelURL  func() string
-	Log       *slog.Logger
-	OpenURL   func(string) error
-	StartArgs []string
+	Agent      *agent.Agent
+	Link       func()
+	Linked     <-chan *agent.Agent
+	Interval   time.Duration
+	PanelURL   func() string
+	Log        *slog.Logger
+	OpenURL    func(string) error
+	StartEntry func() (autostart.Entry, error)
 }
 
 // Available reports whether this build has a tray. On macOS the menu-bar

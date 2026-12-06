@@ -8,14 +8,17 @@
 # Settings (email, the public address, registration) are environment
 # variables; see docs/server.md.
 
-FROM golang:1.27 AS build
+# The build runs on the builder's own architecture and cross-compiles, so
+# an arm64 image builds without emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
     -o /out/transaver-server ./cmd/transaver-server
 # An empty data folder owned by the nonroot user (65532). Docker copies its
 # ownership into a new named volume, so the server can write to it.

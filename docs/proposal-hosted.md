@@ -10,7 +10,10 @@ setup, the `/link` page, passkeys, Google and GitHub sign-in (see
 plain utility look, with the choice box and Undo; the installable web
 app; uploading a save, and "Download for" JKSV, Eden and Cemu;
 renaming devices; the public API with access tokens and an OpenAPI
-reference ([public-api.md](public-api.md)).
+reference ([public-api.md](public-api.md)); the agent's tray, start at
+login, linking from the browser, and syncing when an emulator closes
+([pc-agent.md](pc-agent.md#the-tray)); release builds for Windows,
+macOS and Linux, and the server image ([releasing.md](releasing.md)).
 
 Based on [research/ux.md](research/ux.md),
 [research/desktop.md](research/desktop.md) and
@@ -143,12 +146,14 @@ One `transaver` binary per OS, as in
 
 - A tray or menu-bar icon: status, Sync now, Pause, Open panel.
 - Notifications only for conflicts and errors.
-- Start at login (Run key, LaunchAgent, systemd user unit or XDG
-  autostart).
-- Sync on emulator exit and on save-folder changes.
+- Start at login (Run key, LaunchAgent or XDG autostart), turned on
+  when the computer is linked.
+- Sync on emulator exit. Watching save folders was dropped: saves only
+  change while an emulator runs, and then the agent waits anyway.
 - **Pairing opens the browser** to `/link` with the code filled in.
-- Release builds: a Windows installer, a macOS `.dmg`, and Linux `.deb`,
-  AppImage and tarball.
+  With no server yet, a page on `127.0.0.1` asks for its address first.
+- Release builds: a Windows installer, a macOS `.dmg`, and Linux `.deb`
+  and tarball. No AppImage: the program is already one static file.
 - Signing when there's budget. Until then, the README says exactly which
   warning appears and how to get past it.
 
@@ -171,8 +176,8 @@ Each step ships on its own and leaves the tree working.
 3. **Browser transfer**: upload with layout detection and a preview,
    "Download for…".
 4. **Public API**: tokens, endpoints, OpenAPI.
-5. **Desktop agent**: tray, autostart, folder watching, release builds
-   for three OSes.
+5. **Desktop agent**: tray, autostart, emulator-exit sync, release
+   builds for three OSes. Done, except signing.
 6. **HTTPS on consoles**: Switch, then Wii U.
 7. **Hosted operations**: S3 storage, quotas, email delivery, backups,
    privacy policy and terms, then launch.

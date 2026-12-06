@@ -27,8 +27,8 @@ type Options struct {
 	Log      *slog.Logger
 	// OpenURL opens a link in the browser.
 	OpenURL func(string) error
-	// StartArgs are the arguments Start at login runs this program with.
-	StartArgs []string
+	// StartEntry is what Start at login runs.
+	StartEntry func() (autostart.Entry, error)
 }
 
 // Available reports whether this build has a tray.
@@ -109,6 +109,9 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 			}
 		}
 		link.Hide()
+		if on, _ := autostart.Enabled(); on {
+			atLogin.Check()
+		}
 		syncNow.Show()
 		pause.Show()
 		panel.Show()
@@ -176,7 +179,7 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 					poke()
 				}
 			case <-atLogin.ClickedCh:
-				if err := toggleLogin(atLogin, o.StartArgs); err != nil {
+				if err := toggleLogin(atLogin, o.StartEntry); err != nil {
 					o.Log.Warn("start at login", "error", err)
 				}
 			case <-quit.ClickedCh:
@@ -188,7 +191,7 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 	}()
 }
 
-func toggleLogin(item *systray.MenuItem, args []string) error {
+func toggleLogin(item *systray.MenuItem, entry func() (autostart.Entry, error)) error {
 	if item.Checked() {
 		if err := autostart.Disable(); err != nil {
 			return err
@@ -196,7 +199,7 @@ func toggleLogin(item *systray.MenuItem, args []string) error {
 		item.Uncheck()
 		return nil
 	}
-	e, err := autostart.Self(args...)
+	e, err := entry()
 	if err == nil {
 		err = autostart.Enable(e)
 	}

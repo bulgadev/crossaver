@@ -47,11 +47,14 @@ point an untested piece at them.
 
 ## Quick start
 
+Everything below is on the
+[releases page](https://github.com/bulgadev/transaver/releases), except
+the server, which is an image.
+
 **Server**, on any machine your devices can reach:
 
 ```sh
-docker build -t transaver-server .
-docker run -d --name transaver -p 8420:8420 -v transaver-data:/data transaver-server
+docker run -d --name transaver -p 8420:8420 -v transaver-data:/data ghcr.io/bulgadev/transaver-server
 docker logs transaver        # prints a setup link
 ```
 
@@ -60,28 +63,32 @@ later without setting up email, run
 `docker exec transaver /transaver-server login-link`. Email and the other
 settings are in [docs/server.md](docs/server.md).
 
-**PC**, next to your emulators:
+**PC**, next to your emulators: install the Windows setup, the macOS
+`.dmg` or the Linux `.deb` (or tarball), and start transaver. It opens a
+page asking for your server's address, then the panel's link page:
+approve, and it syncs from then on, starting when you log in. Then, on
+the panel's Devices page, choose which player each emulator profile
+belongs to. On a machine without a desktop, use `transaver pair <server>`
+and `transaver run` instead ([docs/pc-agent.md](docs/pc-agent.md)).
 
-```sh
-make agent
-bin/transaver tray                          # tray icon; asks for your server the first time
-bin/transaver autostart on                  # start it at login
-```
+The PC downloads aren't code-signed yet, so the first start asks:
 
-The first time, the tray opens a page asking for your server's address,
-then the panel's link page: approve, and it starts syncing. Then, on the
-panel's Devices page, choose which player each emulator profile belongs
-to. On a machine without a desktop, use `transaver pair <server>` and
-`transaver run` instead ([docs/pc-agent.md](docs/pc-agent.md)).
+- **Windows** shows "Windows protected your PC". Choose **More info**,
+  then **Run anyway**.
+- **macOS** refuses to open it the first time. Then open **System
+  Settings → Privacy & Security** and choose **Open Anyway** next to the
+  message about transaver.
 
-**Switch.** Build with `make switch`, then copy
-`console/switch/transaver.nro` to `/switch/` on the SD card. Open it from
+Check a download against `SHA256SUMS` on the releases page if you want to
+be sure it's ours ([docs/releasing.md](docs/releasing.md#signing)).
+
+**Switch.** Copy `transaver.nro` to `/switch/` on the SD card. Open it from
 the Homebrew Menu, type the server address, and approve the code at
 `<server>/link`. See
 [docs/switch-app.md](docs/switch-app.md).
 
-**Wii U.** Build with `make wiiu`, then copy `console/wiiu/transaver.wps`
-to `sd:/wiiu/environments/aroma/plugins/`. Put
+**Wii U.** Copy `transaver.wps` to
+`sd:/wiiu/environments/aroma/plugins/`. Put
 `{"server": "http://<server>:8420"}` in `sd:/wiiu/transaver/config.json`.
 See [docs/wiiu-plugin.md](docs/wiiu-plugin.md).
 
@@ -110,9 +117,15 @@ model, every emulator's save layout with sources, and a page per piece.
 
 ```sh
 make test        # Go tests, plus the C++ engine with sanitizers and the interop test
-make switch      # needs Docker
-make wiiu        # needs Docker
+make server      # bin/transaver-server
+make agent       # bin/transaver
+make switch      # console/switch/transaver.nro; needs Docker
+make wiiu        # console/wiiu/transaver.wps; needs Docker
+docker build -t transaver-server .
 ```
+
+Releases are built by CI from a version tag; see
+[docs/releasing.md](docs/releasing.md).
 
 The server and agent are Go (`go 1.27`), with templ and htmx for the
 panel. The console code is C++17, built with devkitPro in Docker.

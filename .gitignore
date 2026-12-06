@@ -17,3 +17,6 @@ console/**/build/
 .idea/
 .vscode/
 *.swp
+
+# Windows resources, made by packaging/windows.sh
+*.syso

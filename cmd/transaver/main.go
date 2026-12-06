@@ -54,6 +54,11 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Opened from Finder, Explorer or an app menu, there's no terminal to
+	// print help to: that means the tray.
+	if len(args) == 0 && !interactive() {
+		args = []string{"tray"}
+	}
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Printf(usage, defPath)
 		return nil
@@ -100,6 +105,12 @@ func run(args []string) error {
 	default:
 		return fmt.Errorf("unknown command %q; run transaver help", cmd)
 	}
+}
+
+// interactive reports whether stdin is a terminal.
+func interactive() bool {
+	info, err := os.Stdin.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 func pair(ctx context.Context, cfg *agent.Config, args []string, name string) error {
