@@ -92,6 +92,25 @@ library, rather than code of our own. What transaver adds:
   Email sign-in always keeps working, so losing a device never locks
   anyone out.
 
+**Google and GitHub.** These use the OAuth authorization code flow with
+PKCE, written out in `internal/server/oauth.go`:
+
+- The browser carries a random `state` to the provider and back, and it
+  must match a cookie set when the sign-in started. So another site
+  can't finish a sign-in in your browser and leave you signed in to its
+  account.
+- The code the provider sends back is only half of what the token
+  exchange needs. The other half, the PKCE verifier, stays in that
+  cookie, so a code that leaks (from a log or a browser history) is
+  useless on its own.
+- Who someone is comes from the provider's API, asked server to server
+  with the access token, not from anything the browser hands over. So
+  there's no ID token signature to get wrong.
+- Only an address the provider has verified counts. The first sign-in
+  links the provider account to the transaver account with that address
+  (the same proof an emailed link asks for); later ones go by the
+  provider's user id.
+
 `transaver-server login-link` prints a sign-in link on the host, for
 servers without email and for owners locked out of theirs. Anyone who
 can run commands on the host already controls the data.

@@ -59,13 +59,17 @@ type site struct {
 
 // newSite starts a server at http://127.0.0.1:port. Browsers don't allow
 // passkeys at an IP address, so it has none.
-func newSite(t *testing.T, registration bool) *site { return startSite(t, registration, false) }
+func newSite(t *testing.T, registration bool) *site {
+	return startSite(t, func(c *Config) { c.Registration, c.BaseURL = registration, "" })
+}
 
 // newPasskeySite starts a server at http://localhost:port, where browsers
 // allow passkeys over plain HTTP.
-func newPasskeySite(t *testing.T) *site { return startSite(t, false, true) }
+func newPasskeySite(t *testing.T) *site { return startSite(t, nil) }
 
-func startSite(t *testing.T, registration, localhost bool) *site {
+// startSite starts a server at http://localhost:port, configured by
+// setup. A setup that sets BaseURL to "" gets the 127.0.0.1 address.
+func startSite(t *testing.T, setup func(*Config)) *site {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "db"))
@@ -79,14 +83,18 @@ func startSite(t *testing.T, registration, localhost bool) *site {
 	// exists once the server does.
 	var h http.Handler
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
-	s.url = s.srv.URL
-	if localhost {
-		s.url = strings.Replace(s.url, "127.0.0.1", "localhost", 1)
-	}
-	h = Handler(Config{
+	cfg := Config{
 		Store: st, Blobs: blobs, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		BaseURL: s.url, Mail: box, Registration: registration,
-	})
+		BaseURL: strings.Replace(s.srv.URL, "127.0.0.1", "localhost", 1), Mail: box,
+	}
+	if setup != nil {
+		setup(&cfg)
+	}
+	if cfg.BaseURL == "" {
+		cfg.BaseURL = s.srv.URL
+	}
+	s.url = cfg.BaseURL
+	h = Handler(cfg)
 	t.Cleanup(func() { s.srv.Close(); st.Close() })
 	return s
 }

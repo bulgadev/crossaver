@@ -27,6 +27,9 @@ type Config struct {
 	// Registration lets anyone with an email address create an account.
 	// Off, only the owner and accounts that already exist can sign in.
 	Registration bool
+	// Providers are the sign-in providers configured, such as Google and
+	// GitHub. Their callbacks are under BaseURL, which must be set.
+	Providers []*OAuthProvider
 }
 
 // Handler returns the server's full HTTP handler: the device API and the

@@ -5,8 +5,9 @@
 //
 // Settings also come from the environment: TRANSAVER_ADDR, TRANSAVER_DATA,
 // TRANSAVER_URL, TRANSAVER_SMTP_URL, TRANSAVER_MAIL_FROM,
-// TRANSAVER_REGISTRATION (open or closed) and TRANSAVER_DEBUG. See
-// docs/server.md.
+// TRANSAVER_REGISTRATION (open or closed), TRANSAVER_GOOGLE_CLIENT_ID and
+// _SECRET, TRANSAVER_GITHUB_CLIENT_ID and _SECRET, and TRANSAVER_DEBUG.
+// See docs/server.md.
 package main
 
 import (
@@ -110,12 +111,16 @@ func run(args []string) error {
 		}
 		mailer = s
 	}
+	providers, err := signInProviders(*baseURL)
+	if err != nil {
+		return err
+	}
 	var registration bool
 	switch r := env("TRANSAVER_REGISTRATION", "closed"); r {
 	case "open":
 		registration = true
-		if mailer == nil {
-			return errors.New("TRANSAVER_REGISTRATION=open needs email to verify new accounts: set TRANSAVER_SMTP_URL")
+		if mailer == nil && len(providers) == 0 {
+			return errors.New("TRANSAVER_REGISTRATION=open needs a way to verify new accounts' email: set TRANSAVER_SMTP_URL, or Google or GitHub sign-in")
 		}
 	case "closed":
 	default:
@@ -140,7 +145,7 @@ func run(args []string) error {
 
 	handler := server.Handler(server.Config{
 		Store: st, Blobs: blobs, Log: log, Version: version,
-		BaseURL: *baseURL, Mail: mailer, Registration: registration,
+		BaseURL: *baseURL, Mail: mailer, Registration: registration, Providers: providers,
 	})
 	srv := &http.Server{
 		Addr:              *addr,
@@ -153,8 +158,12 @@ func run(args []string) error {
 	defer stop()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
+	var names []string
+	for _, p := range providers {
+		names = append(names, p.ID)
+	}
 	log.Info("listening", "addr", *addr, "data", *dataDir, "version", version,
-		"email", mailer != nil, "registration", registration)
+		"email", mailer != nil, "registration", registration, "providers", strings.Join(names, ","))
 
 	select {
 	case err := <-errc:
@@ -168,6 +177,33 @@ func run(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// signInProviders reads the Google and GitHub client settings. Each is on
+// when both its id and secret are set.
+func signInProviders(baseURL string) ([]*server.OAuthProvider, error) {
+	var out []*server.OAuthProvider
+	for _, p := range []struct {
+		env  string
+		make func(id, secret string) *server.OAuthProvider
+	}{
+		{"GOOGLE", server.Google},
+		{"GITHUB", server.GitHub},
+	} {
+		id, secret := os.Getenv("TRANSAVER_"+p.env+"_CLIENT_ID"), os.Getenv("TRANSAVER_"+p.env+"_CLIENT_SECRET")
+		if id == "" && secret == "" {
+			continue
+		}
+		if id == "" || secret == "" {
+			return nil, fmt.Errorf("set both TRANSAVER_%s_CLIENT_ID and TRANSAVER_%[1]s_CLIENT_SECRET", p.env)
+		}
+		pr := p.make(id, secret)
+		if baseURL == "" {
+			return nil, fmt.Errorf("%s sign-in needs the server's address for its callback: set TRANSAVER_URL or -url", pr.Name)
+		}
+		out = append(out, pr)
+	}
+	return out, nil
 }
 
 // loginLink prints a one-time sign-in link for an account: the owner's

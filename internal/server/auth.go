@@ -26,6 +26,17 @@ const (
 	loginCookie   = "transaver_login"
 )
 
+// loginOptions says which ways in the sign-in page offers.
+type loginOptions struct {
+	Passkeys  bool
+	Email     bool
+	Providers []*OAuthProvider
+}
+
+func (p *panel) loginOptions() loginOptions {
+	return loginOptions{Passkeys: p.keys != nil, Email: p.Mail != nil, Providers: p.Providers}
+}
+
 func (p *panel) secure(r *http.Request) bool {
 	return r.TLS != nil || strings.HasPrefix(p.BaseURL, "https://")
 }
@@ -175,7 +186,7 @@ func (p *panel) loginForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
-	p.render(w, r, loginPage(p.keys != nil, p.Mail != nil, "", safeNext(r.URL.Query().Get("next")), ""))
+	p.render(w, r, loginPage(p.loginOptions(), "", safeNext(r.URL.Query().Get("next")), ""))
 }
 
 func (p *panel) login(w http.ResponseWriter, r *http.Request) {
@@ -187,18 +198,18 @@ func (p *panel) login(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.FormValue("next"))
 	email, err := store.NormalizeEmail(r.FormValue("email"))
 	if err != nil {
-		p.render(w, r, loginPage(p.keys != nil, p.Mail != nil, r.FormValue("email"), next, "That doesn't look like an email address."))
+		p.render(w, r, loginPage(p.loginOptions(), r.FormValue("email"), next, "That doesn't look like an email address."))
 		return
 	}
 	if p.Mail == nil {
-		p.render(w, r, loginPage(p.keys != nil, false, email, next, ""))
+		p.render(w, r, loginPage(p.loginOptions(), email, next, ""))
 		return
 	}
 
 	l, err := p.Store.StartLogin(ctx, email)
 	if errors.Is(err, store.ErrRateLimited) {
 		w.WriteHeader(http.StatusTooManyRequests)
-		p.render(w, r, loginPage(p.keys != nil, true, email, next,
+		p.render(w, r, loginPage(p.loginOptions(), email, next,
 			"That address has been sent five sign-in emails in the last hour. Use the newest one, or try again later."))
 		return
 	}
@@ -223,7 +234,7 @@ func (p *panel) login(w http.ResponseWriter, r *http.Request) {
 		if err := p.Mail.Send(ctx, email, "Your transaver sign-in link", loginEmail(link, l.Code)); err != nil {
 			p.Log.Error("sending sign-in email", "error", err)
 			w.WriteHeader(http.StatusBadGateway)
-			p.render(w, r, loginPage(p.keys != nil, true, email, next,
+			p.render(w, r, loginPage(p.loginOptions(), email, next,
 				"The server couldn't send the email. Its log has the details; try again in a minute."))
 			return
 		}
@@ -259,7 +270,7 @@ func (p *panel) code(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.FormValue("next"))
 	c, err := r.Cookie(loginCookie)
 	if err != nil {
-		p.render(w, r, loginPage(p.keys != nil, p.Mail != nil, "", next,
+		p.render(w, r, loginPage(p.loginOptions(), "", next,
 			"This browser didn't ask for that code. Enter your email here to get a new one, or use the link in the email."))
 		return
 	}
@@ -270,7 +281,7 @@ func (p *panel) code(w http.ResponseWriter, r *http.Request) {
 		p.render(w, r, codePage("", next, "That code isn't right. It's the six digits in the email."))
 	case errors.Is(err, store.ErrNotFound):
 		w.WriteHeader(http.StatusUnauthorized)
-		p.render(w, r, loginPage(p.keys != nil, p.Mail != nil, "", next,
+		p.render(w, r, loginPage(p.loginOptions(), "", next,
 			"That sign-in has expired, was already used, or had too many wrong codes. Ask for a new email."))
 	case err != nil:
 		p.fail(w, r, err)
@@ -296,7 +307,7 @@ func (p *panel) verify(w http.ResponseWriter, r *http.Request) {
 	email, err := p.Store.FinishLoginLink(r.Context(), r.FormValue("t"))
 	if errors.Is(err, store.ErrNotFound) {
 		w.WriteHeader(http.StatusUnauthorized)
-		p.render(w, r, loginPage(p.keys != nil, p.Mail != nil, "", next,
+		p.render(w, r, loginPage(p.loginOptions(), "", next,
 			"That link has expired or was already used. Links work once, for 15 minutes. Ask for a new one here."))
 		return
 	}
@@ -319,7 +330,7 @@ func (p *panel) finishLogin(w http.ResponseWriter, r *http.Request, email, next 
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		w.WriteHeader(http.StatusForbidden)
-		p.render(w, r, loginPage(p.keys != nil, p.Mail != nil, email, next,
+		p.render(w, r, loginPage(p.loginOptions(), email, next,
 			"There's no account for that address on this server, and it isn't taking new ones. Ask the person who runs it."))
 		return
 	}

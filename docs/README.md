@@ -28,7 +28,8 @@ plugin builds and is untested on hardware.
 
 - [protocol.md](protocol.md): the device API, the manifest's canonical
   form, error codes.
-- [security.md](security.md): accounts and signing in (email, passkeys),
+- [security.md](security.md): accounts and signing in (email, passkeys,
+  Google, GitHub),
   credentials, pairing, path safety, integrity, and what isn't covered
   yet.
 

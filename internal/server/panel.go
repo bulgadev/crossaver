@@ -47,6 +47,8 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.Handle("POST /logout", p.signedIn(p.logout))
 	mux.HandleFunc("POST /login/passkey/start", p.passkeySignInStart)
 	mux.HandleFunc("POST /login/passkey", p.passkeySignIn)
+	mux.HandleFunc("GET /login/{provider}", p.oauthStart)
+	mux.HandleFunc("GET /login/{provider}/callback", p.oauthCallback)
 	mux.Handle("GET /account", p.signedIn(p.account))
 	mux.Handle("GET /passkeys/offer", p.signedIn(p.offerPasskey))
 	mux.Handle("POST /passkeys/start", p.signedIn(p.addPasskeyStart))

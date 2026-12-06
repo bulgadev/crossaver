@@ -401,3 +401,46 @@ func TestPasskeys(t *testing.T) {
 		t.Fatalf("after removal: %v", err)
 	}
 }
+
+func TestSignInWithIdentity(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	ana, _ := account(t, s, "ana@example.com")
+
+	// Closed: a stranger gets nothing, and no account appears.
+	if _, err := s.SignInWithIdentity(ctx, "google", "g-1", "zoe@example.com", false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stranger, closed: %v", err)
+	}
+	if _, err := s.AccountByEmail(ctx, "zoe@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("an account was made with registration closed")
+	}
+
+	// A matching email links the identity to the existing account.
+	a, err := s.SignInWithIdentity(ctx, "google", "g-2", "Ana@Example.com", false)
+	if err != nil || a.ID != ana.ID {
+		t.Fatalf("matching email: %v, %v", a, err)
+	}
+	// Later, the provider's user id decides, even after the address changed.
+	a, err = s.SignInWithIdentity(ctx, "google", "g-2", "ana.new@example.com", false)
+	if err != nil || a.ID != ana.ID {
+		t.Fatalf("changed email: %v, %v", a, err)
+	}
+	ids, _ := s.Identities(ctx, ana.ID)
+	if len(ids) != 1 || ids[0].Provider != "google" || ids[0].Email != "ana@example.com" || ids[0].LastUsedAt == nil {
+		t.Fatalf("identities: %+v", ids)
+	}
+
+	// The same subject at another provider is another identity.
+	if _, err := s.SignInWithIdentity(ctx, "github", "g-2", "zoe@example.com", false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("subject reused across providers: %v", err)
+	}
+
+	// Open: a stranger gets an account with a player.
+	z, err := s.SignInWithIdentity(ctx, "github", "1234", "zoe@example.com", true)
+	if err != nil || z.Email != "zoe@example.com" || z.Owner {
+		t.Fatalf("stranger, open: %v, %v", z, err)
+	}
+	if players, _ := s.Players(ctx, z.ID); len(players) != 1 {
+		t.Fatalf("new account's players: %v", players)
+	}
+}

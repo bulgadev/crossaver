@@ -18,7 +18,9 @@ go build -o transaver-server ./cmd/transaver-server
 | `-url` | `TRANSAVER_URL` | none. The address people reach the server at, such as `https://saves.example.com`, used in emailed links and for passkeys. Required when email is set up. |
 | | `TRANSAVER_SMTP_URL` | none, so no email. `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`. See below. |
 | | `TRANSAVER_MAIL_FROM` | none. Required with `TRANSAVER_SMTP_URL`, e.g. `transaver <noreply@example.com>`. |
-| | `TRANSAVER_REGISTRATION` | `closed`. `open` lets anyone with an email address make an account, and needs email set up. |
+| | `TRANSAVER_REGISTRATION` | `closed`. `open` lets anyone with an email address make an account, and needs email or a sign-in provider set up. |
+| | `TRANSAVER_GOOGLE_CLIENT_ID`, `TRANSAVER_GOOGLE_CLIENT_SECRET` | none. Both set turns on "Continue with Google". See below. |
+| | `TRANSAVER_GITHUB_CLIENT_ID`, `TRANSAVER_GITHUB_CLIENT_SECRET` | none. Both set turns on "Continue with GitHub". |
 | `-debug` | `TRANSAVER_DEBUG` | off (logs every request when on) |
 
 Or with Docker, using the `Dockerfile` at the root of the repository:
@@ -81,6 +83,21 @@ proxy with HTTPS (see [security.md](security.md#not-covered-yet)) to get
 them. Changing the domain in `TRANSAVER_URL` later strands existing
 passkeys: they keep working only at the domain they were made on.
 
+**Google and GitHub.** Each needs an app registered with the provider,
+whose id and secret go in the variables above, and `TRANSAVER_URL` set:
+
+- Google: at console.cloud.google.com, APIs & Services, Credentials,
+  create an OAuth client ID of type "Web application". Its authorized
+  redirect URI is `<TRANSAVER_URL>/login/google/callback`.
+- GitHub: at github.com/settings/developers, create an OAuth app. Its
+  callback URL is `<TRANSAVER_URL>/login/github/callback`.
+
+Someone signing in this way lands in the account with the same email
+address as their Google or GitHub account (a verified one; the providers
+say which). From then on the link is by the provider's user id, so it
+survives a change of address there. With registration open, an address
+with no account gets a new one.
+
 **Registration.** Closed by default: the owner's account is the only one,
 and anyone else asking for a sign-in email gets a page that looks the
 same but no email. `TRANSAVER_REGISTRATION=open` is for running a public
@@ -118,6 +135,7 @@ existing device tokens keep working.
 | Table | Holds |
 |---|---|
 | `accounts` | email, whether it's the owner, the passkey user handle |
+| `identities` | Google and GitHub accounts linked to an account: provider, the provider's user id, the email it came with |
 | `passkeys` | per account: credential id, public key and counter (as JSON), a name, when added and last used |
 | `sessions` | signed-in browsers: token hash, expiry |
 | `login_tokens` | sign-in emails in flight: link hash, code hash, attempts |
@@ -142,8 +160,9 @@ templ components rendered on the server, with htmx for the parts that
 update in place. There's no build step for the browser: htmx is vendored
 in `internal/server/static`.
 
-- **Sign in**: `/setup`, `/login`, `/login/code`, `/login/verify` and
-  `/login/passkey`. See [security.md](security.md#accounts-and-signing-in).
+- **Sign in**: `/setup`, `/login`, `/login/code`, `/login/verify`,
+  `/login/passkey`, and `/login/google` or `/login/github` with their
+  `/callback`. See [security.md](security.md#accounts-and-signing-in).
 - **Account** (`/account`): the email address, and passkeys to add or
   remove. The passkey buttons are run by `static/passkeys.js`, the
   panel's only script besides htmx; the server renders them hidden, and

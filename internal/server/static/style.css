@@ -178,3 +178,13 @@ table.history td.actions > * + * { margin-left: 0.3rem; }
 button.wide { width: 100%; }
 h2.then { margin-top: 1.4rem; font-size: 0.95rem; }
 .card > table { margin-bottom: 0.9rem; }
+.providers { display: grid; gap: 0.5rem; margin: 0.8rem 0; }
+.button.provider {
+  display: flex; align-items: center; justify-content: center; gap: 0.6rem;
+  background: var(--card); color: var(--ink); border-color: var(--line);
+}
+.button.provider:hover { filter: none; background: var(--bg); }
+.button.provider .logo { width: 18px; height: 18px; }
+p.divider { display: flex; align-items: center; gap: 0.7rem; color: var(--muted); font-size: 0.85em; margin: 1rem 0 0.4rem; }
+p.divider::before, p.divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.narrow form button { width: 100%; }

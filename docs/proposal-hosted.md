@@ -5,7 +5,7 @@ plain utility look ([design.md](design.md)), sign-in by email link,
 passkeys, and Google and GitHub, accounts first.
 
 Done so far: accounts, per-account blobs, email sign-in, first-run
-setup, the `/link` page, passkeys (see
+setup, the `/link` page, passkeys, Google and GitHub sign-in (see
 [security.md](security.md#accounts-and-signing-in)).
 
 Based on [research/ux.md](research/ux.md),

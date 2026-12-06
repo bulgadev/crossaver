@@ -105,21 +105,29 @@ func (s *Store) CreateAccount(ctx context.Context, email string) (Account, error
 	}
 	var id int64
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `
-			INSERT INTO accounts (email, created_at) VALUES (?, ?)
-			ON CONFLICT (email) DO NOTHING RETURNING id`, email, s.unix()).Scan(&id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrEmailTaken
-		}
-		if err != nil {
-			return err
-		}
-		return s.ensurePlayer(ctx, tx, id, email)
+		id, err = s.createAccount(ctx, tx, email)
+		return err
 	})
 	if err != nil {
 		return Account{}, err
 	}
 	return s.Account(ctx, id)
+}
+
+// createAccount adds an account for a normalized address, with its first
+// player.
+func (s *Store) createAccount(ctx context.Context, tx *sql.Tx, email string) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, `
+		INSERT INTO accounts (email, created_at) VALUES (?, ?)
+		ON CONFLICT (email) DO NOTHING RETURNING id`, email, s.unix()).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrEmailTaken
+	}
+	if err != nil {
+		return 0, err
+	}
+	return id, s.ensurePlayer(ctx, tx, id, email)
 }
 
 // ensurePlayer gives an account its first player, so a device linked to a
