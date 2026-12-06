@@ -8,11 +8,65 @@ emulator layouts are in [emulators.md](emulators.md).
 ## Use
 
 ```sh
+transaver tray                        # keep syncing, with a tray icon (the usual way)
+transaver autostart on|off            # start the tray at login
 transaver pair http://server:8420     # opens the panel's /link page; approve the code
 transaver detect                      # what it found: emulators, profiles, saves
 transaver sync                        # one pass, prints each save's action
-transaver run                         # keep syncing; run this as a service
+transaver run                         # keep syncing without a tray; for servers
 ```
+
+## The tray
+
+`transaver tray` puts an icon in the tray (the menu bar on macOS) and
+syncs in the background. Its menu:
+
+- **The status line**: "Up to date · synced 2 minutes ago", "Eden open;
+  syncs when closed", "1 game needs a choice", "Can't reach the server",
+  "No emulators found" or "Paused". When there's something to do in the
+  panel, clicking it opens the panel.
+- **Sync now**, **Pause syncing**, **Open the panel**.
+- **Start at login**, a checkbox; the same as `transaver autostart`.
+- **Quit transaver**. A pass under way finishes first.
+
+**Not linked yet**, the tray shows "Not linked to a server" and opens a
+page in the browser with one field, the server's address. Submitting it
+starts pairing and sends the browser on to the server's `/link` page, so
+linking is one click for someone signed in. The page is served by the
+agent on `127.0.0.1` only (see [security.md](security.md#the-agents-link-page)).
+Once the code is approved, the tray starts syncing by itself.
+
+**Notifications**, only for two things: a game that newly needs a choice,
+and the server being unreachable for three passes in a row. Each is
+announced once. They use the freedesktop notification service on Linux
+and AppleScript on macOS. On Windows they aren't there yet (a toast needs
+an app identity an installer registers); the status line still says
+what's wrong.
+
+The tray looks for emulators again before every pass, so one installed
+after the agent started is picked up. Its log is `agent.log`, next to
+the config file, and starts over (keeping `agent.log.old`) past 1 MiB.
+
+On Linux the tray speaks the StatusNotifierItem protocol over D-Bus, so
+it needs no GTK. GNOME shows such icons only with an extension
+(AppIndicator); without one, the agent still syncs, and notifications
+still appear. On macOS the menu-bar icon needs cgo, so it's built on a
+Mac; a build made elsewhere has no tray and says so.
+
+## Start at login
+
+`transaver autostart on`, or the tray's checkbox, starts `transaver tray`
+when you log in, with each system's mechanism for per-user programs:
+
+| OS | Entry |
+|---|---|
+| Linux | `~/.config/autostart/transaver.desktop` (XDG autostart) |
+| macOS | `~/Library/LaunchAgents/io.github.bulgadev.transaver.plist` |
+| Windows | `transaver` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+
+None of these is a system service: the agent has to run as you, since
+emulator saves are in your home folder. A non-default `-config` is kept
+in the entry. The code is in `internal/autostart`.
 
 `pair` opens your browser at the server's link page with the code filled
 in, so approving is one click once you're signed in. On a machine without
@@ -63,9 +117,12 @@ For each emulator:
 
 An error in one emulator is logged and doesn't stop the others.
 
-`run` repeats this every `interval_seconds`. In practice, saves sync when
-you close the emulator, and the newest save is pulled before you open it
-again. Re-hashing every save each pass would be wasteful, so file hashes
+`run` and `tray` repeat this every `interval_seconds`, and also as soon
+as an emulator that was open closes: they check the process list every
+3 seconds, so a save goes up within seconds of closing the game. In
+practice, saves sync when you close the emulator, and the newest save is
+pulled before you open it again. There's no folder watcher: saves only
+change while an emulator runs, when the agent waits anyway. Re-hashing every save each pass would be wasteful, so file hashes
 are cached by path, size and modification time.
 
 ## Running as a service
@@ -88,8 +145,8 @@ WantedBy=default.target
 systemctl --user enable --now transaver
 ```
 
-On Windows and macOS, start `transaver run` at login (Task Scheduler, or
-a launchd agent). Native service wrappers are on the list.
+That's for a machine without a desktop. On a desktop, use the tray and
+Start at login instead.
 
 ## Restores
 

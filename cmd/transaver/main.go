@@ -5,6 +5,8 @@
 //	transaver detect
 //	transaver sync
 //	transaver run
+//	transaver tray
+//	transaver autostart on|off
 package main
 
 import (
@@ -32,6 +34,8 @@ Usage:
   transaver detect                           list emulators, profiles and saves found
   transaver sync                             sync once and print what happened
   transaver run                              keep syncing (run this as a service)
+  transaver tray                             keep syncing, with a tray icon
+  transaver autostart on|off                 start the tray icon at login
   transaver version
 
 Flags for every command:
@@ -88,6 +92,11 @@ func run(args []string) error {
 		return detect(cfg)
 	case "sync", "run":
 		return syncCmd(ctx, cfg, cmd == "run")
+	case "tray":
+		stop() // the tray's Quit ends it; Ctrl-C still works through the OS
+		return trayCmd(cfg)
+	case "autostart":
+		return autostartCmd(cfg, positional)
 	default:
 		return fmt.Errorf("unknown command %q; run transaver help", cmd)
 	}
@@ -157,23 +166,31 @@ func detect(cfg *agent.Config) error {
 	return nil
 }
 
-func syncCmd(ctx context.Context, cfg *agent.Config, loop bool) error {
+// newAgent builds the agent from the config.
+func newAgent(cfg *agent.Config, log *slog.Logger) (*agent.Agent, error) {
 	c, err := agent.NewClient(cfg)
 	if err != nil {
-		return err
-	}
-	if _, err := c.Info(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	ems, err := cfg.BuildEmulators()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(ems) == 0 {
-		return errors.New("no emulators found; run transaver detect")
+		return nil, errors.New("no emulators found; run transaver detect")
 	}
+	return &agent.Agent{Emulators: ems, Engine: &syncer.Engine{Client: c, Log: log}, Log: log}, nil
+}
+
+func syncCmd(ctx context.Context, cfg *agent.Config, loop bool) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	a := &agent.Agent{Emulators: ems, Engine: &syncer.Engine{Client: c, Log: log}, Log: log}
+	a, err := newAgent(cfg, log)
+	if err != nil {
+		return err
+	}
+	if _, err := a.Engine.Client.Info(ctx); err != nil {
+		return err
+	}
 
 	if loop {
 		err := a.Run(ctx, cfg.Interval())

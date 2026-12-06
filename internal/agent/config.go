@@ -70,6 +70,9 @@ func (c *Config) Save() error {
 }
 
 // Interval is how often the agent checks emulators.
+// Path is the file the config was loaded from.
+func (c *Config) Path() string { return c.path }
+
 func (c *Config) Interval() time.Duration {
 	if c.IntervalS <= 0 {
 		return 30 * time.Second

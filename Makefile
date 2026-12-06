@@ -10,8 +10,11 @@ all: server agent
 server:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/transaver-server ./cmd/transaver-server
 
+# The macOS menu-bar icon needs cgo; everywhere else the agent is pure Go.
+AGENT_CGO := $(if $(filter Darwin,$(shell uname -s)),1,0)
+
 agent:
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/transaver ./cmd/transaver
+	CGO_ENABLED=$(AGENT_CGO) go build -trimpath -ldflags "$(LDFLAGS)" -o bin/transaver ./cmd/transaver
 
 test: test-go test-core
 

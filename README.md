@@ -64,13 +64,15 @@ settings are in [docs/server.md](docs/server.md).
 
 ```sh
 make agent
-bin/transaver pair http://<server>:8420     # approve the code at <server>/link
-bin/transaver detect                        # check it found your emulators
-bin/transaver run                           # keep syncing
+bin/transaver tray                          # tray icon; asks for your server the first time
+bin/transaver autostart on                  # start it at login
 ```
 
-Then, on the panel's Devices page, choose which player each emulator
-profile belongs to.
+The first time, the tray opens a page asking for your server's address,
+then the panel's link page: approve, and it starts syncing. Then, on the
+panel's Devices page, choose which player each emulator profile belongs
+to. On a machine without a desktop, use `transaver pair <server>` and
+`transaver run` instead ([docs/pc-agent.md](docs/pc-agent.md)).
 
 **Switch.** Build with `make switch`, then copy
 `console/switch/transaver.nro` to `/switch/` on the SD card. Open it from

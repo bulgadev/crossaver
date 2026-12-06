@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bulgadev/transaver/internal/client"
@@ -23,13 +24,51 @@ import (
 // is right after a play session ends and before the next one starts.
 type Agent struct {
 	Emulators []Emulator
-	Engine    *syncer.Engine
-	Log       *slog.Logger
+	// Find, when set, looks for emulators again before every pass, so
+	// one installed after the agent started is picked up.
+	Find   func() ([]Emulator, error)
+	Engine *syncer.Engine
+	Log    *slog.Logger
 
-	cache *savefs.HashCache
+	// Wake, when set, starts a pass right away: the tray's Sync now.
+	Wake <-chan struct{}
+	// OnPass, when set, hears about every pass Run makes, for the tray.
+	OnPass func(Status)
+	// CheckEvery is how often Run looks for emulators that closed, so
+	// their saves sync within seconds. Zero means 3 seconds.
+	CheckEvery time.Duration
+
+	paused atomic.Bool
+	cache  *savefs.HashCache
 	// processes lists running executables; tests replace it.
 	processes func() (map[string]bool, error)
 }
+
+// Status is what one pass of Run did.
+type Status struct {
+	At      time.Time
+	Results []Result
+	Running []string // emulators left alone because they're open
+	Err     error    // a pass-wide failure, such as the server being unreachable
+	Paused  bool     // no pass was made
+}
+
+// Failed lists the saves that didn't sync.
+func (s Status) Failed() []Result {
+	var out []Result
+	for _, r := range s.Results {
+		if r.Err != nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// SetPaused stops or restarts Run's passes. A pass under way finishes.
+func (a *Agent) SetPaused(p bool) { a.paused.Store(p) }
+
+// Paused reports whether Run is paused.
+func (a *Agent) Paused() bool { return a.paused.Load() }
 
 // Result is one save's outcome in a pass.
 type Result struct {
@@ -52,11 +91,24 @@ func platformOf(e Emulator) string {
 	return "switch:"
 }
 
+// ErrNoEmulators means there's nothing to sync on this computer.
+var ErrNoEmulators = errors.New("agent: no emulators found")
+
 // Pass syncs every closed emulator once. Running emulators are skipped and
 // named in the skipped list.
 func (a *Agent) Pass(ctx context.Context) (results []Result, skipped []string, err error) {
 	if a.cache == nil {
 		a.cache = savefs.NewHashCache()
+	}
+	if a.Find != nil {
+		ems, err := a.Find()
+		if err != nil {
+			return nil, nil, err
+		}
+		a.Emulators = ems
+	}
+	if len(a.Emulators) == 0 {
+		return nil, nil, ErrNoEmulators
 	}
 	list := a.processes
 	if list == nil {
@@ -166,35 +218,88 @@ func (a *Agent) syncEmulator(ctx context.Context, e Emulator) ([]Result, error) 
 	return results, nil
 }
 
-// Run syncs every interval until ctx ends, logging what changed.
+// Run syncs until ctx ends, logging what changed. It makes a pass every
+// interval (that's how saves made elsewhere arrive), on Wake, and as soon
+// as an emulator that was open closes, which is when people expect their
+// save to go up.
 func (a *Agent) Run(ctx context.Context, interval time.Duration) error {
+	list := a.processes
+	if list == nil {
+		list = runningProcesses
+	}
+	every := a.CheckEvery
+	if every <= 0 {
+		every = 3 * time.Second
+	}
+	check := time.NewTicker(every)
+	defer check.Stop()
+
 	running := map[string]bool{}
 	for {
-		results, skipped, err := a.Pass(ctx)
-		if err != nil {
-			a.Log.Warn("sync pass failed", "error", err)
-		}
-		now := map[string]bool{}
-		for _, s := range skipped {
-			now[s] = true
-			if !running[s] {
-				a.Log.Info("emulator running; holding its saves until it closes", "emulator", s)
+		st := Status{At: time.Now(), Paused: a.Paused()}
+		if !st.Paused {
+			st.Results, st.Running, st.Err = a.Pass(ctx)
+			a.logPass(st, running)
+			running = map[string]bool{}
+			for _, name := range st.Running {
+				running[name] = true
 			}
 		}
-		running = now
-		for _, r := range results {
-			switch {
-			case r.Err != nil:
-				a.Log.Warn("sync", "emulator", r.Emulator, "game", r.Game, "profile", r.Profile, "error", r.Err)
-			case r.Outcome.Action != protocol.ActionNone:
-				a.Log.Info("sync", "emulator", r.Emulator, "game", r.Game, "profile", r.Profile,
-					"action", r.Outcome.Action, "snapshot", r.Outcome.Snapshot)
+		if a.OnPass != nil {
+			a.OnPass(st)
+		}
+
+		next := time.NewTimer(interval)
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				next.Stop()
+				return ctx.Err()
+			case <-next.C:
+				break wait
+			case <-a.Wake:
+				next.Stop()
+				break wait
+			case <-check.C:
+				procs, err := list()
+				if err != nil {
+					continue
+				}
+				closed := ""
+				for _, e := range a.Emulators {
+					open := isRunning(procs, e)
+					if running[e.Name()] && !open && closed == "" {
+						closed = e.Name()
+					}
+					running[e.Name()] = open
+				}
+				if closed != "" && !a.Paused() {
+					a.Log.Info("emulator closed; syncing", "emulator", closed)
+					next.Stop()
+					break wait
+				}
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(interval):
+	}
+}
+
+func (a *Agent) logPass(st Status, wasRunning map[string]bool) {
+	if st.Err != nil {
+		a.Log.Warn("sync pass failed", "error", st.Err)
+	}
+	for _, s := range st.Running {
+		if !wasRunning[s] {
+			a.Log.Info("emulator running; holding its saves until it closes", "emulator", s)
+		}
+	}
+	for _, r := range st.Results {
+		switch {
+		case r.Err != nil:
+			a.Log.Warn("sync", "emulator", r.Emulator, "game", r.Game, "profile", r.Profile, "error", r.Err)
+		case r.Outcome.Action != protocol.ActionNone:
+			a.Log.Info("sync", "emulator", r.Emulator, "game", r.Game, "profile", r.Profile,
+				"action", r.Outcome.Action, "snapshot", r.Outcome.Snapshot)
 		}
 	}
 }

@@ -154,6 +154,23 @@ after approval, is returned once, and a second poll gets `not_found`.
 - templ escapes everything it renders. Profile labels and game titles come
   from devices, so they are treated as untrusted text.
 
+## The agent's link page
+
+The tray serves a page on `127.0.0.1` for linking the computer to a
+server. Anything that can post to it can link the computer to a server
+of its choosing, and then receive its saves, so it has three locks:
+
+- it listens on `127.0.0.1` only, on a random port;
+- its path has 128 random bits in it, so another page on the machine
+  can't guess it;
+- it answers only requests whose `Host` is that address (against DNS
+  rebinding), and form posts only with that `Origin` (against a form on
+  some website).
+
+It also sends a strict Content-Security-Policy, refuses framing, and
+stops once the computer is linked. `internal/linkpage` has the code and a
+test for each lock.
+
 ## Paths
 
 Both sides treat a manifest path as hostile until checked:

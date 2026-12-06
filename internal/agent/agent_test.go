@@ -2,12 +2,15 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bulgadev/transaver/internal/blobstore"
 	"github.com/bulgadev/transaver/internal/client"
@@ -184,4 +187,61 @@ func firstPlayer(t *testing.T, st *store.Store) store.Player {
 		t.Fatalf("players: %v, %v", players, err)
 	}
 	return players[0]
+}
+
+// Closing the emulator syncs its saves right away, not at the next tick of
+// the interval; Wake does the same, and a paused agent makes no passes.
+func TestRunSyncsWhenEmulatorCloses(t *testing.T) {
+	srv := newTestServer(t)
+	dir := t.TempDir()
+	writeProfilesDat(t, filepath.Join(dir, "nand"), "bulga")
+	mkfile(t, filepath.Join(dir, "nand/user/save/0000000000000000", edenUID, "0100F2C0115B6000", "progress.sav"), "x")
+	a := srv.agentFor(&Yuzu{Flavor: "eden", Dir: dir})
+
+	var open atomic.Bool
+	open.Store(true)
+	a.processes = func() (map[string]bool, error) { return map[string]bool{"eden": open.Load()}, nil }
+	a.CheckEvery = 5 * time.Millisecond
+	wake := make(chan struct{})
+	a.Wake = wake
+	passes := make(chan Status, 10)
+	a.OnPass = func(s Status) { passes <- s }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx, time.Hour) }()
+
+	next := func() Status {
+		t.Helper()
+		select {
+		case s := <-passes:
+			return s
+		case <-time.After(5 * time.Second):
+			t.Fatal("no pass")
+			return Status{}
+		}
+	}
+	if s := next(); len(s.Running) != 1 || len(s.Results) != 0 {
+		t.Fatalf("first pass with eden open: %+v", s)
+	}
+	open.Store(false)
+	if s := next(); len(s.Running) != 0 || len(s.Results) != 1 || s.Results[0].Outcome.Action != "push" {
+		t.Fatalf("pass after eden closed: %+v", s)
+	}
+
+	a.SetPaused(true)
+	wake <- struct{}{}
+	if s := next(); !s.Paused || len(s.Results) != 0 {
+		t.Fatalf("paused pass: %+v", s)
+	}
+	a.SetPaused(false)
+	wake <- struct{}{}
+	if s := next(); s.Paused || len(s.Results) != 1 {
+		t.Fatalf("pass on wake: %+v", s)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run returned %v", err)
+	}
 }
