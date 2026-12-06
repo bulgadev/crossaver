@@ -9,7 +9,8 @@ setup, the `/link` page, passkeys, Google and GitHub sign-in (see
 [security.md](security.md#accounts-and-signing-in)); the panel in the
 plain utility look, with the choice box and Undo; the installable web
 app; uploading a save, and "Download for" JKSV, Eden and Cemu;
-renaming devices.
+renaming devices; the public API with access tokens and an OpenAPI
+reference ([public-api.md](public-api.md)).
 
 Based on [research/ux.md](research/ux.md),
 [research/desktop.md](research/desktop.md) and
@@ -124,11 +125,14 @@ and apps:
   `saves:write`, `devices:read`) and an optional expiry. OAuth apps come
   later.
 - **Resources**: `games`, `games/{id}/snapshots`,
-  `snapshots/{id}/download?format=eden|jksv|zip`, and
+  `snapshots/{id}/download?format=…` (the formats each game lists), and
   `games/{id}/upload` (a zip plus `base` = the snapshot it was built
   from).
-- **Uploads use the sync rule.** If `base` isn't the current head, it
-  becomes a conflict, not an overwrite.
+- **Uploads check their base.** If `base` isn't the current head, the
+  upload is refused with `409`, not stored as an overwrite. (Built that
+  way instead of opening a conflict: a program can handle a refusal,
+  and a conflict would wait for a person. See
+  [public-api.md](public-api.md#uploading).)
 - An OpenAPI document generates the reference docs. Webhooks
   (`snapshot.created`, `conflict.opened`) come later.
 

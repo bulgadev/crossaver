@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/bulgadev/transaver/internal/blobstore"
 	"github.com/bulgadev/transaver/internal/manifest"
 	"github.com/bulgadev/transaver/internal/store"
 	"github.com/bulgadev/transaver/internal/transfer"
@@ -58,6 +60,9 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.HandleFunc("GET /login/{provider}", p.oauthStart)
 	mux.HandleFunc("GET /login/{provider}/callback", p.oauthCallback)
 	mux.Handle("GET /settings", p.signedIn(p.settings))
+	mux.Handle("GET /settings/tokens/new", p.signedIn(p.newTokenForm))
+	mux.Handle("POST /settings/tokens", p.signedIn(p.createToken))
+	mux.Handle("POST /settings/tokens/{id}/delete", p.signedIn(p.deleteToken))
 	mux.Handle("GET /passkeys/offer", p.signedIn(p.offerPasskey))
 	mux.Handle("POST /passkeys/start", p.signedIn(p.addPasskeyStart))
 	mux.Handle("POST /passkeys", p.signedIn(p.addPasskey))
@@ -185,7 +190,7 @@ func (p *panel) game(w http.ResponseWriter, r *http.Request, a store.Account) {
 		g.Graph[i].Width = width
 	}
 	g.Undo = p.undoBar(r, a, g.Line)
-	if g.Formats, err = p.formats(ctx, a, g.Line); err != nil {
+	if g.Formats, err = lineFormats(ctx, p.Store, a.ID, g.Line); err != nil {
 		p.fail(w, r, err)
 		return
 	}
@@ -371,10 +376,10 @@ func (p *panel) pin(w http.ResponseWriter, r *http.Request, a store.Account) {
 
 // download streams a snapshot as a zip, laid out with account/ and device/
 // folders. Useful for importing by hand with JKSV or SaveMii.
-// formats lists the download layouts for a game, made for the profiles
-// bound to its player.
-func (p *panel) formats(ctx context.Context, a store.Account, l store.Line) ([]transfer.Format, error) {
-	devices, err := p.Store.Devices(ctx, a.ID)
+// lineFormats lists the download layouts for a game, made for the
+// profiles bound to its player on linked devices.
+func lineFormats(ctx context.Context, st *store.Store, accountID int64, l store.Line) ([]transfer.Format, error) {
+	devices, err := st.Devices(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +388,7 @@ func (p *panel) formats(ctx context.Context, a store.Account, l store.Line) ([]t
 		if d.Revoked {
 			continue
 		}
-		ps, err := p.Store.Profiles(ctx, a.ID, d.ID)
+		ps, err := st.Profiles(ctx, accountID, d.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -412,11 +417,20 @@ func (p *panel) download(w http.ResponseWriter, r *http.Request, a store.Account
 		p.fail(w, r, err)
 		return
 	}
-	format := r.URL.Query().Get("for")
+	if err := writeDownload(w, r, p.Blobs, p.Log, l, snap, r.URL.Query().Get("for")); errors.Is(err, errNoFormat) {
+		p.fail(w, r, store.ErrNotFound)
+	}
+}
+
+var errNoFormat = errors.New("server: no such download format")
+
+// writeDownload sends a version as a zip, laid out in format (see
+// transfer.Export). It returns errNoFormat, having written nothing, for a
+// format the game doesn't have.
+func writeDownload(w http.ResponseWriter, r *http.Request, blobs *blobstore.Store, log *slog.Logger, l store.Line, snap store.Snapshot, format string) error {
 	layout, err := transfer.Export(format, l.GameID)
 	if err != nil {
-		p.fail(w, r, store.ErrNotFound)
-		return
+		return errNoFormat
 	}
 	// The name starts with the game id, so an upload of it to the wrong
 	// game is caught (transfer.CheckName).
@@ -431,19 +445,19 @@ func (p *panel) download(w http.ResponseWriter, r *http.Request, a store.Account
 	zw := zip.NewWriter(w)
 	for _, e := range snap.Manifest.Entries() {
 		for _, path := range layout(e.Path) {
-			if err := p.copyBlob(r.Context(), zw, path, e.SHA256, snap.CreatedAt); err != nil {
+			if err := copyBlob(blobs, zw, path, e.SHA256, snap.CreatedAt); err != nil {
 				// Headers are gone; the best we can do is log and cut the
 				// stream, which leaves the client with an invalid zip.
-				p.Log.Error("download", "snapshot", id, "path", e.Path, "error", err)
-				return
+				log.Error("download", "snapshot", snap.ID, "path", e.Path, "error", err)
+				return nil
 			}
 		}
 	}
-	zw.Close()
+	return zw.Close()
 }
 
-func (p *panel) copyBlob(ctx context.Context, zw *zip.Writer, name, hash string, mod time.Time) error {
-	f, _, err := p.Blobs.Open(hash)
+func copyBlob(blobs *blobstore.Store, zw *zip.Writer, name, hash string, mod time.Time) error {
+	f, _, err := blobs.Open(hash)
 	if err != nil {
 		return err
 	}
@@ -596,11 +610,27 @@ func sentFrom(s store.Snapshot) string {
 		return "Earlier version used again"
 	case s.Origin == store.OriginUpload:
 		return "Uploaded in the panel"
+	case s.Origin == store.OriginAPI:
+		return "Uploaded with an access token"
 	case s.ProfileLabel != "":
 		return s.DeviceName + " · " + s.ProfileLabel
 	default:
 		return s.DeviceName
 	}
+}
+
+// scopeList says what a token can do: "Read saves, upload saves".
+func scopeList(scopes []string) string {
+	out := ""
+	for i, sc := range scopes {
+		w := scopeWords[sc]
+		if i > 0 {
+			out += ", " + strings.ToLower(w[:1]) + w[1:]
+		} else {
+			out = w
+		}
+	}
+	return out
 }
 
 func providerName(id string) string {

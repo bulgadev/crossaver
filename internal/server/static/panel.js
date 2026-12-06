@@ -28,3 +28,23 @@
     form.submit();
   });
 })();
+
+// Copy buttons: data-copy names the element whose text to copy. They're
+// hidden until this runs, as they can't work without it.
+(() => {
+  "use strict";
+  const show = () => document.querySelectorAll("[data-copy]").forEach((b) => (b.hidden = !navigator.clipboard));
+  document.addEventListener("DOMContentLoaded", show);
+  document.addEventListener("htmx:load", show);
+  document.addEventListener("click", async (e) => {
+    const button = e.target.closest("[data-copy]");
+    if (!button) return;
+    const text = document.getElementById(button.dataset.copy).textContent.trim();
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Couldn't copy; select it instead";
+    }
+  });
+})();

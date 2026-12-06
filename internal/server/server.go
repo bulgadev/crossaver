@@ -32,12 +32,14 @@ type Config struct {
 	Providers []*OAuthProvider
 }
 
-// Handler returns the server's full HTTP handler: the device API and the
-// web panel.
+// Handler returns the server's full HTTP handler: the device API, the
+// public API and the web panel.
 func Handler(cfg Config) http.Handler {
 	mux := http.NewServeMux()
 	api := &API{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log, Version: cfg.Version, BaseURL: cfg.BaseURL}
 	api.Register(mux)
+	public := &Public{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log}
+	public.Register(mux)
 	registerPanel(mux, cfg)
 	return logRequests(cfg.Log, mux)
 }

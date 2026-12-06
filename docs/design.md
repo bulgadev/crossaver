@@ -24,7 +24,7 @@ code, the API and these docs.
 | revoke | unlink | |
 | content hash, manifest | details | Behind a "Details" toggle, never in a table column. |
 | push / pull | "sent from" / "sent to" | "Sent from Ana's Switch". |
-| origin | the version's first line | The device and profile, or "Chosen in the panel", "Earlier version used again", "Uploaded in the panel". |
+| origin | the version's first line | The device and profile, or "Chosen in the panel", "Earlier version used again", "Uploaded in the panel", "Uploaded with an access token". |
 
 Buttons name their result: "Keep the Switch save", "Use this version",
 "Link the device". Not "OK", "Submit", "Keep this" or "Confirm".

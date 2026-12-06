@@ -26,7 +26,12 @@ const (
 	OriginChoice  = "choice"  // kept when two devices' saves differed
 	OriginRestore = "restore" // an earlier snapshot used again
 	OriginUpload  = "upload"  // sent from the panel
+	OriginAPI     = "api"     // sent with an access token
 )
+
+// ErrNotCurrent means an upload was made from a version that's no longer
+// the current one. Nothing was stored.
+var ErrNotCurrent = errors.New("store: base is not the current version")
 
 // Snapshot is one stored version of a save.
 type Snapshot struct {
@@ -323,12 +328,14 @@ func (s *Store) Restore(ctx context.Context, accountID, snapshotID int64) (Snaps
 	return out, err
 }
 
-// Upload makes a save sent from the panel the line's current snapshot, on
-// top of the current head, the way Restore does. Every blob in m must
-// already belong to the account. An upload identical to the head changes
-// nothing and returns the head. An open conflict stays open: choosing
-// "keep the current save" then keeps the upload.
-func (s *Store) Upload(ctx context.Context, accountID, lineID int64, m manifest.Manifest) (Snapshot, bool, error) {
+// Upload makes an uploaded save the line's current snapshot, on top of
+// the current head, the way Restore does. origin says who sent it. With
+// base set, the upload counts only if base is still the head; otherwise
+// it's ErrNotCurrent. Every blob in m must already belong to the account.
+// An upload identical to the head changes nothing and returns the head.
+// An open conflict stays open: choosing "keep the current save" then
+// keeps the upload.
+func (s *Store) Upload(ctx context.Context, accountID, lineID int64, m manifest.Manifest, origin string, base *int64) (Snapshot, bool, error) {
 	var out Snapshot
 	changed := false
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -340,6 +347,9 @@ func (s *Store) Upload(ctx context.Context, accountID, lineID int64, m manifest.
 		}
 		if err != nil {
 			return err
+		}
+		if base != nil && (!headID.Valid || headID.Int64 != *base) {
+			return ErrNotCurrent
 		}
 		var gameVersion string
 		if headID.Valid {
@@ -367,7 +377,7 @@ func (s *Store) Upload(ctx context.Context, accountID, lineID int64, m manifest.
 			}
 		}
 		out, err = s.insertSnapshot(ctx, tx, lineID, SyncRequest{Local: m, GameVersion: gameVersion},
-			OriginUpload, nullInt(headID), nil)
+			origin, nullInt(headID), nil)
 		if err != nil {
 			return err
 		}

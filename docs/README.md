@@ -28,6 +28,9 @@ plugin builds and is untested on hardware.
 
 - [protocol.md](protocol.md): the device API, the manifest's canonical
   form, error codes.
+- [public-api.md](public-api.md): the API for people's own programs:
+  access tokens, uploading with a base, errors. The reference is
+  `internal/server/openapi.yaml`.
 - [security.md](security.md): accounts and signing in (email, passkeys,
   Google, GitHub),
   credentials, pairing, path safety, integrity, and what isn't covered

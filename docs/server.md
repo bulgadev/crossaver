@@ -138,6 +138,7 @@ existing device tokens keep working.
 | `identities` | Google and GitHub accounts linked to an account: provider, the provider's user id, the email it came with |
 | `passkeys` | per account: credential id, public key and counter (as JSON), a name, when added and last used |
 | `sessions` | signed-in browsers: token hash, expiry |
+| `access_tokens` | tokens for the public API: account, name, token hash, scopes, expiry, last used |
 | `login_tokens` | sign-in emails in flight: link hash, code hash, attempts |
 | `players` | people, per account. Every account starts with one. |
 | `devices` | paired devices: account, name, kind, token hash, last seen, revoked |
@@ -163,7 +164,8 @@ panel makes no third-party requests), the stylesheet, and two small
 scripts. `panel.js` saves the browser's timezone in a cookie, so the
 server can write times like "today 18:42" in the viewer's zone (the
 binary embeds `time/tzdata`, since the Docker image has no zoneinfo).
-`passkeys.js` runs the passkey buttons, which the server renders hidden
+It also sends an upload as soon as a zip or folder is chosen, and runs
+Copy buttons, which stay hidden without it. `passkeys.js` runs the passkey buttons, which the server renders hidden
 and the script shows only in browsers that support passkeys.
 
 The panel is an installable web app: `manifest.webmanifest` and the
@@ -197,7 +199,8 @@ The screens follow [design.md](design.md):
   `?code=K7QM-3XRA`, the page names the device and only asks for a
   click.
 - **Settings** (`/settings`): the email address, linked Google and
-  GitHub accounts, and passkeys.
+  GitHub accounts, passkeys, and access tokens for the
+  [public API](public-api.md) (`/settings/tokens/new`).
 
 The templates are in `internal/server/panel.templ`. After editing it, run
 `templ generate`; the generated `panel_templ.go` is committed, so a plain

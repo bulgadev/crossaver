@@ -295,12 +295,21 @@ func (s *Store) RevokeDevice(ctx context.Context, accountID, id int64) error {
 // than 64 bytes, or has control characters in it.
 var ErrBadName = errors.New("store: bad name")
 
+// validName trims a name people chose and checks it.
+func validName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 64 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return "", ErrBadName
+	}
+	return name, nil
+}
+
 // RenameDevice changes a linked device's name. Devices send their name
 // only when they pair, so a new name sticks.
 func (s *Store) RenameDevice(ctx context.Context, accountID, id int64, name string) error {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 64 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return ErrBadName
+	name, err := validName(name)
+	if err != nil {
+		return err
 	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE devices SET name = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL`,

@@ -75,7 +75,7 @@ func (p *panel) upload(w http.ResponseWriter, r *http.Request, a store.Account) 
 			return
 		}
 	}
-	snap, changed, err := p.Store.Upload(r.Context(), a.ID, l.ID, res.Manifest)
+	snap, changed, err := p.Store.Upload(r.Context(), a.ID, l.ID, res.Manifest, store.OriginUpload, nil)
 	if err != nil {
 		p.fail(w, r, err)
 		return
@@ -164,13 +164,13 @@ func (p *panel) receive(w http.ResponseWriter, r *http.Request, game string) ([]
 		}
 		if zipFile != nil && len(files) == 1 && files[0].SHA256 == "" {
 			// The zip was one file among several: store it as a file.
-			f, err := p.addFile(zipFile, files[0].Path)
+			f, err := addFile(p.Blobs, zipFile, files[0].Path)
 			if err != nil {
 				return nil, err
 			}
 			files[0] = f
 		}
-		f, err := p.addFile(part, name)
+		f, err := addFile(p.Blobs, part, name)
 		if err != nil {
 			if errors.As(err, &tooBig) {
 				return nil, transfer.Problem("That upload is too big.")
@@ -180,25 +180,45 @@ func (p *panel) receive(w http.ResponseWriter, r *http.Request, game string) ([]
 		files = append(files, f)
 	}
 	if zipFile != nil && len(files) == 1 {
-		return p.unzip(zipFile)
+		return unzip(p.Blobs, zipFile)
 	}
 	return files, nil
 }
 
-func (p *panel) addFile(r io.Reader, name string) (transfer.File, error) {
+// receiveZip stores the files of a zip sent as the whole request body,
+// as the public API takes it.
+func receiveZip(w http.ResponseWriter, r *http.Request, blobs *blobstore.Store) ([]transfer.File, error) {
+	body := http.MaxBytesReader(w, r.Body, maxUpload)
+	f, err := blobs.TempFile()
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, err := io.Copy(f, body); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return nil, transfer.Problem("That upload is too big.")
+		}
+		return nil, err
+	}
+	return unzip(blobs, f)
+}
+
+func addFile(blobs *blobstore.Store, r io.Reader, name string) (transfer.File, error) {
 	if f, ok := r.(*os.File); ok {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return transfer.File{}, err
 		}
 	}
-	hash, size, err := p.Blobs.Add(r, manifest.MaxFileSize)
+	hash, size, err := blobs.Add(r, manifest.MaxFileSize)
 	if errors.Is(err, blobstore.ErrTooLarge) {
 		return transfer.File{}, transfer.Problem(name + " is too big.")
 	}
 	return transfer.File{Path: name, Size: size, SHA256: hash}, err
 }
 
-func (p *panel) unzip(f *os.File) ([]transfer.File, error) {
+func unzip(blobs *blobstore.Store, f *os.File) ([]transfer.File, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -225,7 +245,7 @@ func (p *panel) unzip(f *os.File) ([]transfer.File, error) {
 		// The sizes in a zip's header can lie; the limits below are
 		// enforced on the bytes actually read.
 		left := int64(maxUpload) - total
-		hash, size, err := p.Blobs.Add(rc, min(manifest.MaxFileSize, left))
+		hash, size, err := blobs.Add(rc, min(manifest.MaxFileSize, left))
 		rc.Close()
 		if errors.Is(err, blobstore.ErrTooLarge) {
 			return nil, transfer.Problem("That zip is too big once unpacked.")

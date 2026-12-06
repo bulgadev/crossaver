@@ -26,6 +26,7 @@ what it doesn't protect yet.
 | Setup code | the server's log, until setup is done | SHA-256 |
 | Passkey | a person's device or password manager holds the private key | the public key only |
 | Device token (`tsv_...`) | one paired device | SHA-256 |
+| Access token (`tsa_...`) | a person's own program, for the public API | SHA-256 |
 | Poll secret | a device in the middle of pairing | SHA-256 |
 
 The secrets are 32 random bytes from the OS's cryptographic random
@@ -35,6 +36,13 @@ hand out working tokens. Comparisons are constant-time.
 A device is removed with **Unlink** on the panel's Devices page. Its
 token stops working on the next request, and its profiles and history
 stay.
+
+An access token is limited to its scopes (`saves:read`, `saves:write`,
+`devices:read`) and may expire. **Delete** in Settings stops it on the
+next request. It can't sign in to the panel, link devices or change
+anything but saves. The new token is shown on the page that answers the
+form, never in a URL, with `Cache-Control: no-store`. See
+[public-api.md](public-api.md).
 
 ## Accounts and signing in
 
@@ -140,6 +148,9 @@ after approval, is returned once, and a second poll gets `not_found`.
   the only one on the sign-in forms, which run before there's a session.
 - After signing in, the panel only redirects to paths on itself
   (`/devices`, never `//elsewhere`).
+- The public API answers any origin (`Access-Control-Allow-Origin: *`),
+  which is safe because it reads no cookies: a request carries its own
+  token or nothing.
 - templ escapes everything it renders. Profile labels and game titles come
   from devices, so they are treated as untrusted text.
 
@@ -188,6 +199,7 @@ account can only read the blobs it has uploaded itself:
 | Limit | Value |
 |---|---|
 | JSON request body | 4 MiB |
+| Upload in the panel or the public API | 2 GiB, also for a zip once unpacked |
 | Blob | 1 GiB |
 | Manifest entries | 10,000 |
 | Path length | 1024 bytes |

@@ -458,25 +458,25 @@ func TestUploadsStayInTheirAccount(t *testing.T) {
 	line := lines[0].ID
 
 	up := save(t, "uploaded")
-	if _, _, err := s.Upload(ctx, ana.ID, line, up); err == nil {
+	if _, _, err := s.Upload(ctx, ana.ID, line, up, OriginUpload, nil); err == nil {
 		t.Fatal("upload with a blob ana doesn't have")
 	}
 	// Leo has the blob, but it's ana's game.
 	if err := s.ClaimBlob(ctx, leo.ID, up.Entries()[0].SHA256); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Upload(ctx, leo.ID, line, up); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.Upload(ctx, leo.ID, line, up, OriginUpload, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("leo uploads to ana's game: %v", err)
 	}
 
 	if err := s.ClaimBlob(ctx, ana.ID, up.Entries()[0].SHA256); err != nil {
 		t.Fatal(err)
 	}
-	snap, changed, err := s.Upload(ctx, ana.ID, line, up)
+	snap, changed, err := s.Upload(ctx, ana.ID, line, up, OriginUpload, nil)
 	if err != nil || !changed || snap.Origin != OriginUpload || snap.ProfileID != nil {
 		t.Fatalf("upload: %+v %v %v", snap, changed, err)
 	}
-	if _, changed, _ := s.Upload(ctx, ana.ID, line, up); changed {
+	if _, changed, _ := s.Upload(ctx, ana.ID, line, up, OriginUpload, nil); changed {
 		t.Fatal("the same upload again made a version")
 	}
 	l, _ := s.LineByID(ctx, ana.ID, line)

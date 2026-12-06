@@ -1,0 +1,336 @@
+openapi: 3.1.0
+info:
+  title: transaver public API
+  version: "1"
+  description: |
+    Your games, their versions, downloads and uploads, for your own
+    programs. Create an access token under Settings in the panel and send
+    it as `Authorization: Bearer tsa_…`.
+
+    Words: a **game** is one game for one player (the panel's game page).
+    A **snapshot** is one version of its save. The game's
+    `current_snapshot` is the save devices get.
+
+    Errors are JSON: `{"code": "…", "message": "…"}`, with the codes listed
+    under each response.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /api/public/v1
+security:
+  - token: []
+
+paths:
+  /games:
+    get:
+      summary: List games
+      description: Every game of every player on the account. Needs `saves:read`.
+      operationId: listGames
+      responses:
+        "200":
+          description: The games.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [games]
+                properties:
+                  games:
+                    type: array
+                    items: { $ref: "#/components/schemas/Game" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /games/{id}:
+    get:
+      summary: Get a game
+      description: Needs `saves:read`.
+      operationId: getGame
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200":
+          description: The game.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Game" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /games/{id}/snapshots:
+    get:
+      summary: List a game's versions
+      description: Newest first. Needs `saves:read`.
+      operationId: listSnapshots
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200":
+          description: The versions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [snapshots]
+                properties:
+                  snapshots:
+                    type: array
+                    items: { $ref: "#/components/schemas/Snapshot" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /games/{id}/upload:
+    post:
+      summary: Upload a save
+      description: |
+        Makes a zip the game's current save. Needs `saves:write`.
+
+        The zip can be in any layout the panel's upload recognises: an Eden,
+        Cemu or Ryujinx folder, a JKSV or Checkpoint backup, a zip
+        downloaded from transaver, or a plain save folder.
+
+        `base` is the version the save was made from. If it isn't the
+        current version any more, the upload is refused with `409` and
+        nothing is stored: download the current version and upload again
+        from it.
+      operationId: upload
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - name: base
+          in: query
+          required: true
+          description: The id of the version this save was made from, usually the game's `current_snapshot`.
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Stored. With `changed` false, the save was already the current one.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changed, layout, snapshot]
+                properties:
+                  changed: { type: boolean }
+                  layout:
+                    type: string
+                    description: How the zip was read.
+                    enum: [yuzu, transaver, cemu, ryujinx, plain]
+                  snapshot: { $ref: "#/components/schemas/Snapshot" }
+        "400":
+          description: "`bad_request`: `base` is missing."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`not_current`: `base` isn't the current version. `current` says which is."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413":
+          description: The zip is over 2 GiB.
+        "422":
+          description: "`bad_upload`: not a zip, another game's save, more than one save, or empty. The message says which."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /snapshots/{id}:
+    get:
+      summary: Get a version
+      description: Needs `saves:read`.
+      operationId: getSnapshot
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Snapshot" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /snapshots/{id}/download:
+    get:
+      summary: Download a version
+      description: A zip of the version's files. Needs `saves:read`.
+      operationId: download
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - name: format
+          in: query
+          description: |
+            One of the game's `formats`. Empty (the default) is transaver's
+            own layout: `account/` and `device/` at the top.
+          schema: { type: string, default: "" }
+      responses:
+        "200":
+          description: The zip. `Content-Disposition` has a file name that starts with the game id.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400":
+          description: "`bad_request`: the game has no such format."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /devices:
+    get:
+      summary: List devices
+      description: Linked and unlinked devices, with their profiles. Needs `devices:read`.
+      operationId: listDevices
+      responses:
+        "200":
+          description: The devices.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    items: { $ref: "#/components/schemas/Device" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /openapi.yaml:
+    get:
+      summary: This document
+      security: []
+      operationId: openapi
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/yaml: {}
+
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      description: |
+        An access token from Settings in the panel, starting with `tsa_`.
+        Scopes: `saves:read` (games, versions, downloads), `saves:write`
+        (uploads), `devices:read` (devices).
+
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+
+  responses:
+    Unauthorized:
+      description: "`unauthorized`: no token, or one that's unknown, deleted or expired."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: "`insufficient_scope`: the token lacks the scope in `scope`."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: "`not_found`: no such game, version or device on this account."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Game:
+      type: object
+      required: [id, game, title, player, current_snapshot, snapshots, needs_choice, formats]
+      properties:
+        id: { type: integer }
+        game:
+          type: string
+          description: The platform and title id.
+          examples: ["switch:0100F2C0115B6000", "wiiu:00050000-101C9500"]
+        title: { type: string, description: "The game's name, or its id when no device sent one." }
+        player: { type: string }
+        current_snapshot:
+          type: [integer, "null"]
+          description: The version devices get.
+        snapshots: { type: integer, description: How many versions there are. }
+        needs_choice:
+          type: boolean
+          description: Two devices changed the save from the same version, and someone has to choose in the panel.
+        formats:
+          type: array
+          description: The layouts a version can be downloaded in. The first is transaver's own, with an empty `format`.
+          items:
+            type: object
+            required: [format, name]
+            properties:
+              format: { type: string, examples: ["", "jksv", "yuzu:EC573727F509799675F6E5112C581D7E", "cemu:80000001"] }
+              name: { type: string, examples: ["transaver", "JKSV or Checkpoint", "Eden · Ana"] }
+
+    Snapshot:
+      type: object
+      required: [id, game, parent, merge_parent, created_at, origin, files, size, content_hash, current, pinned]
+      properties:
+        id: { type: integer }
+        game: { type: integer, description: The game's id. }
+        parent: { type: [integer, "null"] }
+        merge_parent:
+          type: [integer, "null"]
+          description: For a choice, the version that wasn't kept.
+        created_at: { type: string, format: date-time }
+        origin:
+          type: string
+          enum: [sync, choice, restore, upload, api]
+          description: "`sync`: a device sent it. `choice`: chosen in the panel. `restore`: an earlier version used again. `upload`: uploaded in the panel. `api`: uploaded with a token."
+        device: { type: string, description: "For `sync`: the device's name." }
+        profile: { type: string, description: "For `sync`: the profile on the device." }
+        game_version: { type: string, description: The game's update version, when the device knows it. }
+        files: { type: integer }
+        size: { type: integer, description: Bytes, all files together. }
+        content_hash: { type: string, description: SHA-256 of the version's canonical manifest. }
+        current: { type: boolean }
+        pinned: { type: boolean }
+
+    Device:
+      type: object
+      required: [id, name, kind, last_seen_at, linked, profiles]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        kind: { type: string, examples: [switch, wiiu, agent, android], description: "What the device said it is when it linked. `agent` is the PC agent." }
+        last_seen_at: { type: [string, "null"], format: date-time }
+        linked: { type: boolean }
+        profiles:
+          type: array
+          items:
+            type: object
+            required: [id, label, player]
+            properties:
+              id: { type: string, examples: ["eden:EC573727F509799675F6E5112C581D7E"] }
+              label: { type: string }
+              player: { type: [string, "null"], description: The player whose saves it syncs, or null if it doesn't sync. }
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [unauthorized, insufficient_scope, not_found, bad_request, not_current, bad_upload, internal]
+        message: { type: string }
+        scope: { type: string, description: "For `insufficient_scope`: the scope needed." }
+        current: { type: integer, description: "For `not_current`: the current version." }

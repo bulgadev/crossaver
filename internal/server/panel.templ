@@ -5,6 +5,7 @@ import (
 	"github.com/bulgadev/transaver/internal/store"
 	"github.com/bulgadev/transaver/internal/transfer"
 	"net/url"
+	"slices"
 	"time"
 )
 
@@ -661,7 +662,7 @@ templ linkedPage(p store.PendingPairing) {
 
 // ----- Settings -----
 
-templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []store.Identity) {
+templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []store.Identity, tokens []store.AccessToken) {
 	@page("Settings", "settings") {
 		<div class="pagehead">
 			<h1>Settings</h1>
@@ -733,6 +734,106 @@ templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []sto
 			} else {
 				<p class="muted">Passkeys only work when this server is reached over HTTPS at a fixed address. Whoever runs it can set one with <code>TRANSAVER_URL</code>.</p>
 			}
+		</section>
+		<section>
+			<h2>Access tokens</h2>
+			<p class="muted">For your own programs, through <a href="/api/public/v1/openapi.yaml" hx-boost="false">the API</a>.</p>
+			if len(tokens) > 0 {
+				<table class="list tokens">
+					<thead>
+						<tr><th>Name</th><th>Can</th><th>Last used</th><th>Expires</th><th></th></tr>
+					</thead>
+					<tbody>
+						for _, t := range tokens {
+							<tr class={ templ.KV("expired", t.ExpiresAt != nil && !t.ExpiresAt.After(time.Now())) }>
+								<td class="main">{ t.Name }</td>
+								<td>{ scopeList(t.Scopes) }</td>
+								<td>
+									if t.LastUsedAt != nil {
+										@timeAgo(*t.LastUsedAt)
+									} else {
+										<span class="muted">never</span>
+									}
+								</td>
+								<td>
+									if t.ExpiresAt == nil {
+										<span class="muted">never</span>
+									} else if !t.ExpiresAt.After(time.Now()) {
+										<span class="tag">Expired</span>
+									} else {
+										@timeAt(*t.ExpiresAt)
+									}
+								</td>
+								<td class="actions">
+									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/tokens/%d/delete", t.ID)) }
+										hx-confirm={ "Delete the token " + t.Name + "? Programs using it stop working." }>
+										<button>Delete</button>
+									</form>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+			<a class="button" href="/settings/tokens/new">Create a token</a>
+		</section>
+	}
+}
+
+// tokenForm is what the create page was filled in with.
+type tokenForm struct {
+	Name   string
+	Scopes []string
+	Days   int
+}
+
+templ newTokenPage(f tokenForm, problem string) {
+	@page("Create a token", "settings") {
+		<p class="crumbs"><a href="/settings">Settings</a></p>
+		<div class="pagehead">
+			<h1>Create a token</h1>
+		</div>
+		<section class="narrow-section">
+			<form method="post" action="/settings/tokens" hx-boost="false">
+				<label for="name">Name</label>
+				<input id="name" name="name" value={ f.Name } maxlength="64" placeholder="Backup script" required autofocus/>
+				<fieldset>
+					<legend>It can</legend>
+					for _, sc := range store.Scopes {
+						<label class="check">
+							<input type="checkbox" name="scope" value={ sc } checked?={ slices.Contains(f.Scopes, sc) }/>
+							{ scopeWords[sc] }
+						</label>
+					}
+				</fieldset>
+				<label for="expires">Expires</label>
+				<select id="expires" name="expires">
+					for _, e := range tokenExpiries {
+						<option value={ fmt.Sprint(e.Days) } selected?={ e.Days == f.Days }>{ e.Words }</option>
+					}
+				</select>
+				if problem != "" {
+					@problemText(problem)
+				}
+				<button class="primary">Create the token</button>
+			</form>
+		</section>
+	}
+}
+
+templ tokenCreatedPage(name, secret string) {
+	@page("Token created", "settings") {
+		<p class="crumbs"><a href="/settings">Settings</a></p>
+		<div class="pagehead">
+			<h1>{ name }</h1>
+		</div>
+		<section class="narrow-section">
+			<p>Copy the token now. It won't be shown again.</p>
+			<p class="code-box token" id="token">{ secret }</p>
+			<div class="token-actions">
+				<button type="button" class="primary" data-copy="token" hidden>Copy</button>
+				<a class="button" href="/settings">Done</a>
+			</div>
 		</section>
 	}
 }

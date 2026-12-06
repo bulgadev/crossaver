@@ -396,7 +396,12 @@ func (p *panel) settings(w http.ResponseWriter, r *http.Request, a store.Account
 		p.fail(w, r, err)
 		return
 	}
-	p.render(w, r, settingsPage(a, keys, p.keys != nil, ids))
+	tokens, err := p.Store.AccessTokens(r.Context(), a.ID)
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	p.render(w, r, settingsPage(a, keys, p.keys != nil, ids, tokens))
 }
 
 // offerPasskey follows an email sign-in on an account with no passkey:
