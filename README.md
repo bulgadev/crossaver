@@ -8,6 +8,9 @@ yourself.
 It works with the Nintendo Switch and Wii U and their emulators: Eden
 (and the other yuzu forks), Ryujinx and Cemu.
 
+![A game in the crossaver panel: the Switch and the Steam Deck both
+played since the last sync, so it asks which save to keep](docs/images/conflict.png)
+
 ```
    Switch app ──┐
  Wii U plugin ──┼──▶  crossaver-server  ◀──  PC agent (Eden, Ryujinx, Cemu)
