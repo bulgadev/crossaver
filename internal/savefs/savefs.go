@@ -21,7 +21,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bulgadev/transaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/manifest"
 )
 
 // Fetcher returns the content of a blob. The sync engine's fetcher checks
@@ -29,8 +29,8 @@ import (
 type Fetcher func(hash string) (io.ReadCloser, error)
 
 const (
-	newSuffix = ".transaver-new"
-	oldSuffix = ".transaver-old"
+	newSuffix = ".crossaver-new"
+	oldSuffix = ".crossaver-old"
 )
 
 // Dir is a save made of folders, one per area. An empty path means the

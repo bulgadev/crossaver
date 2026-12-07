@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/agent"
-	"github.com/bulgadev/transaver/internal/autostart"
+	"github.com/bulgadev/crossaver/internal/agent"
+	"github.com/bulgadev/crossaver/internal/autostart"
 )
 
 // Options is what the tray needs.
@@ -29,5 +29,5 @@ const Available = false
 
 // Run fails: this build has no tray.
 func Run(Options) error {
-	return errors.New("this build has no menu-bar icon (it was built without cgo); use transaver run")
+	return errors.New("this build has no menu-bar icon (it was built without cgo); use crossaver run")
 }

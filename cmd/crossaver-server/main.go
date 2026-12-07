@@ -1,12 +1,12 @@
-// Command transaver-server stores save histories and serves the web panel.
+// Command crossaver-server stores save histories and serves the web panel.
 //
-//	transaver-server [-addr :8420] [-data ./data] [-url https://saves.example.com]
-//	transaver-server login-link [-data ./data] [-url ...] [email]
+//	crossaver-server [-addr :8420] [-data ./data] [-url https://saves.example.com]
+//	crossaver-server login-link [-data ./data] [-url ...] [email]
 //
-// Settings also come from the environment: TRANSAVER_ADDR, TRANSAVER_DATA,
-// TRANSAVER_URL, TRANSAVER_SMTP_URL, TRANSAVER_MAIL_FROM,
-// TRANSAVER_REGISTRATION (open or closed), TRANSAVER_GOOGLE_CLIENT_ID and
-// _SECRET, TRANSAVER_GITHUB_CLIENT_ID and _SECRET, and TRANSAVER_DEBUG.
+// Settings also come from the environment: CROSSAVER_ADDR, CROSSAVER_DATA,
+// CROSSAVER_URL, CROSSAVER_SMTP_URL, CROSSAVER_MAIL_FROM,
+// CROSSAVER_REGISTRATION (open or closed), CROSSAVER_GOOGLE_CLIENT_ID and
+// _SECRET, CROSSAVER_GITHUB_CLIENT_ID and _SECRET, and CROSSAVER_DEBUG.
 // See docs/server.md.
 package main
 
@@ -25,10 +25,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/blobstore"
-	"github.com/bulgadev/transaver/internal/mail"
-	"github.com/bulgadev/transaver/internal/server"
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/blobstore"
+	"github.com/bulgadev/crossaver/internal/mail"
+	"github.com/bulgadev/crossaver/internal/server"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -36,7 +36,7 @@ var version = "dev"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "transaver-server:", err)
+		fmt.Fprintln(os.Stderr, "crossaver-server:", err)
 		os.Exit(1)
 	}
 }
@@ -54,18 +54,18 @@ func run(args []string) error {
 		cmd, args = args[0], args[1:]
 	}
 
-	fs := flag.NewFlagSet("transaver-server", flag.ContinueOnError)
-	addr := fs.String("addr", env("TRANSAVER_ADDR", ":8420"), "address to listen on")
-	dataDir := fs.String("data", env("TRANSAVER_DATA", "data"), "directory for the database and blobs")
-	baseURL := fs.String("url", env("TRANSAVER_URL", ""), "address people reach the server at, for links in emails and logs")
-	debug := fs.Bool("debug", os.Getenv("TRANSAVER_DEBUG") != "", "log every request")
+	fs := flag.NewFlagSet("crossaver-server", flag.ContinueOnError)
+	addr := fs.String("addr", env("CROSSAVER_ADDR", ":8420"), "address to listen on")
+	dataDir := fs.String("data", env("CROSSAVER_DATA", "data"), "directory for the database and blobs")
+	baseURL := fs.String("url", env("CROSSAVER_URL", ""), "address people reach the server at, for links in emails and logs")
+	debug := fs.Bool("debug", os.Getenv("CROSSAVER_DEBUG") != "", "log every request")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	*baseURL = strings.TrimRight(*baseURL, "/")
 	if *baseURL != "" {
 		if u, err := url.Parse(*baseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("-url / TRANSAVER_URL must look like https://saves.example.com, not %q", *baseURL)
+			return fmt.Errorf("-url / CROSSAVER_URL must look like https://saves.example.com, not %q", *baseURL)
 		}
 	}
 
@@ -78,7 +78,7 @@ func run(args []string) error {
 	if err := os.MkdirAll(*dataDir, 0o750); err != nil {
 		return err
 	}
-	st, err := store.Open(filepath.Join(*dataDir, "transaver.db"))
+	st, err := store.Open(filepath.Join(*dataDir, "crossaver.db"))
 	if err != nil {
 		return err
 	}
@@ -97,13 +97,13 @@ func run(args []string) error {
 	}
 
 	var mailer mail.Sender
-	if smtpURL := os.Getenv("TRANSAVER_SMTP_URL"); smtpURL != "" {
+	if smtpURL := os.Getenv("CROSSAVER_SMTP_URL"); smtpURL != "" {
 		if *baseURL == "" {
-			return errors.New("sending email needs the server's address for the links in it: set TRANSAVER_URL or -url")
+			return errors.New("sending email needs the server's address for the links in it: set CROSSAVER_URL or -url")
 		}
-		from := os.Getenv("TRANSAVER_MAIL_FROM")
+		from := os.Getenv("CROSSAVER_MAIL_FROM")
 		if from == "" {
-			return errors.New("TRANSAVER_SMTP_URL is set, so TRANSAVER_MAIL_FROM must be too, e.g. \"transaver <noreply@example.com>\"")
+			return errors.New("CROSSAVER_SMTP_URL is set, so CROSSAVER_MAIL_FROM must be too, e.g. \"crossaver <noreply@example.com>\"")
 		}
 		s, err := mail.NewSMTP(smtpURL, from)
 		if err != nil {
@@ -116,15 +116,15 @@ func run(args []string) error {
 		return err
 	}
 	var registration bool
-	switch r := env("TRANSAVER_REGISTRATION", "closed"); r {
+	switch r := env("CROSSAVER_REGISTRATION", "closed"); r {
 	case "open":
 		registration = true
 		if mailer == nil && len(providers) == 0 {
-			return errors.New("TRANSAVER_REGISTRATION=open needs a way to verify new accounts' email: set TRANSAVER_SMTP_URL, or Google or GitHub sign-in")
+			return errors.New("CROSSAVER_REGISTRATION=open needs a way to verify new accounts' email: set CROSSAVER_SMTP_URL, or Google or GitHub sign-in")
 		}
 	case "closed":
 	default:
-		return fmt.Errorf("TRANSAVER_REGISTRATION is %q; use open or closed", r)
+		return fmt.Errorf("CROSSAVER_REGISTRATION is %q; use open or closed", r)
 	}
 
 	if need, err := st.NeedsSetup(ctx); err != nil {
@@ -190,16 +190,16 @@ func signInProviders(baseURL string) ([]*server.OAuthProvider, error) {
 		{"GOOGLE", server.Google},
 		{"GITHUB", server.GitHub},
 	} {
-		id, secret := os.Getenv("TRANSAVER_"+p.env+"_CLIENT_ID"), os.Getenv("TRANSAVER_"+p.env+"_CLIENT_SECRET")
+		id, secret := os.Getenv("CROSSAVER_"+p.env+"_CLIENT_ID"), os.Getenv("CROSSAVER_"+p.env+"_CLIENT_SECRET")
 		if id == "" && secret == "" {
 			continue
 		}
 		if id == "" || secret == "" {
-			return nil, fmt.Errorf("set both TRANSAVER_%s_CLIENT_ID and TRANSAVER_%[1]s_CLIENT_SECRET", p.env)
+			return nil, fmt.Errorf("set both CROSSAVER_%s_CLIENT_ID and CROSSAVER_%[1]s_CLIENT_SECRET", p.env)
 		}
 		pr := p.make(id, secret)
 		if baseURL == "" {
-			return nil, fmt.Errorf("%s sign-in needs the server's address for its callback: set TRANSAVER_URL or -url", pr.Name)
+			return nil, fmt.Errorf("%s sign-in needs the server's address for its callback: set CROSSAVER_URL or -url", pr.Name)
 		}
 		out = append(out, pr)
 	}

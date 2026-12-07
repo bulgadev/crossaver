@@ -1,13 +1,13 @@
 // Package agent finds emulator saves on a PC and keeps them in sync.
 //
 // Each emulator family has a layout that knows where its profiles and saves
-// live and how to map them onto transaver's account/device areas. The
+// live and how to map them onto crossaver's account/device areas. The
 // layouts are written from the emulators' own source; docs/emulators.md has
 // the details and the source references.
 package agent
 
 import (
-	"github.com/bulgadev/transaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/savefs"
 )
 
 // Profile is a user profile inside an emulator.

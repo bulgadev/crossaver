@@ -8,12 +8,12 @@ package server
 //
 // The WebAuthn checks (attestation parsing, signatures, origins, flags)
 // are github.com/go-webauthn/webauthn. This file holds what's specific to
-// transaver: which server address passkeys are tied to, the short-lived
+// crossaver: which server address passkeys are tied to, the short-lived
 // state between a ceremony's two requests, and storage.
 //
 // Browsers only offer passkeys to a page served over HTTPS, or from
 // localhost, and a passkey is tied to the domain it was made on. So the
-// server offers them only when it knows its own address (TRANSAVER_URL),
+// server offers them only when it knows its own address (CROSSAVER_URL),
 // and that address is HTTPS or localhost.
 
 import (
@@ -31,7 +31,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 const (
@@ -81,7 +81,7 @@ func newPasskeys(baseURL string) (*passkeys, error) {
 	}
 	wa, err := webauthn.New(&webauthn.Config{
 		RPID:          id,
-		RPDisplayName: "transaver",
+		RPDisplayName: "crossaver",
 		RPOrigins:     []string{origin},
 	})
 	if err != nil {

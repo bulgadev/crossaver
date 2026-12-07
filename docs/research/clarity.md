@@ -8,7 +8,7 @@ known about keeping them clear. The rules that come out of it are in
 
 ## Words
 
-The biggest risk isn't the layout but the vocabulary. transaver's code
+The biggest risk isn't the layout but the vocabulary. crossaver's code
 talks about lines, snapshots, heads, bases, profiles and manifests, and
 none of these should reach the screen.
 

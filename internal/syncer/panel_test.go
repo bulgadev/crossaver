@@ -46,7 +46,7 @@ func TestChoosingInThePanelCanBeUndone(t *testing.T) {
 		req, _ := http.NewRequest(method, w.url+path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Origin", w.url)
-		req.AddCookie(&http.Cookie{Name: "transaver_session", Value: token})
+		req.AddCookie(&http.Cookie{Name: "crossaver_session", Value: token})
 		resp, err := browser.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -144,7 +144,7 @@ func TestUploadInThePanel(t *testing.T) {
 	send := func(req *http.Request) (*http.Response, string) {
 		t.Helper()
 		req.Header.Set("Origin", w.url)
-		req.AddCookie(&http.Cookie{Name: "transaver_session", Value: token})
+		req.AddCookie(&http.Cookie{Name: "crossaver_session", Value: token})
 		resp, err := browser.Do(req)
 		if err != nil {
 			t.Fatal(err)

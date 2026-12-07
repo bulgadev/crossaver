@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/agent"
-	"github.com/bulgadev/transaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/agent"
+	"github.com/bulgadev/crossaver/internal/protocol"
 )
 
 // summary is the status line and whether clicking it should open the
@@ -124,7 +124,7 @@ func (w *watcher) after(st agent.Status) []notice {
 		w.failures++
 		if w.failures >= offlineAfter && !w.offline {
 			w.offline = true
-			out = append(out, notice{"transaver can't reach the server", "Saves will sync once it's back."})
+			out = append(out, notice{"crossaver can't reach the server", "Saves will sync once it's back."})
 		}
 		return out
 	}

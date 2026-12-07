@@ -66,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: switch
-          path: console/switch/transaver.nro
+          path: console/switch/crossaver.nro
 
   wiiu:
     runs-on: ubuntu-latest
@@ -76,7 +76,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: wiiu
-          path: console/wiiu/transaver.wps
+          path: console/wiiu/crossaver.wps
 
   image:
     runs-on: ubuntu-latest
@@ -94,7 +94,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/transaver-server
+          images: ghcr.io/${{ github.repository_owner }}/crossaver-server
           # 0.1.0, 0.1, and latest; a pre-release (v0.2.0-rc1) gets only
           # its own tag.
           tags: |
@@ -128,4 +128,4 @@ jobs:
           flags=""
           case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --draft --verify-tag --generate-notes --title "transaver ${GITHUB_REF_NAME#v}" $flags
+            --draft --verify-tag --generate-notes --title "crossaver ${GITHUB_REF_NAME#v}" $flags

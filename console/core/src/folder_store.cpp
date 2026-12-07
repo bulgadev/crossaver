@@ -1,4 +1,4 @@
-#include "transaver/folder_store.hpp"
+#include "crossaver/folder_store.hpp"
 
 #include <cerrno>
 #include <cstdio>
@@ -8,11 +8,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace transaver {
+namespace crossaver {
 namespace {
 
-constexpr char kNewSuffix[] = ".transaver-new";
-constexpr char kOldSuffix[] = ".transaver-old";
+constexpr char kNewSuffix[] = ".crossaver-new";
+constexpr char kOldSuffix[] = ".crossaver-old";
 
 Error os_error(const std::string& what, const std::string& path) {
     return fail(what + " " + path + ": " + std::strerror(errno));
@@ -67,9 +67,9 @@ Status recover_swap(const std::string& root) {
     std::string old = root + kOldSuffix;
     if (fsutil::exists(old)) {
         if (!fsutil::exists(root)) {
-            TSV_TRY(fsutil::rename(old, root));
+            CXS_TRY(fsutil::rename(old, root));
         } else {
-            TSV_TRY(fsutil::remove_all(old));
+            CXS_TRY(fsutil::remove_all(old));
         }
     }
     return fsutil::remove_all(root + kNewSuffix);
@@ -93,7 +93,7 @@ Status hash_tree(const std::string& root, const std::string& prefix, std::vector
         struct stat st;
         if (stat(full.c_str(), &st) != 0) return os_error("stat", full);
         if (S_ISDIR(st.st_mode)) {
-            TSV_TRY(hash_tree(full, rel, out));
+            CXS_TRY(hash_tree(full, rel, out));
         } else if (S_ISREG(st.st_mode)) {
             auto r = open_reader(full);
             if (!r.ok()) return r.error();
@@ -115,7 +115,7 @@ Result<std::unique_ptr<Reader>> open_reader(const std::string& p) {
 
 Result<std::unique_ptr<Writer>> create_writer(const std::string& p) {
     size_t slash = p.find_last_of('/');
-    if (slash != std::string::npos) TSV_TRY(mkdirs(p.substr(0, slash)));
+    if (slash != std::string::npos) CXS_TRY(mkdirs(p.substr(0, slash)));
     FILE* f = std::fopen(p.c_str(), "wb");
     if (!f) return os_error("create", p);
     return std::unique_ptr<Writer>(new FileWriter(f, p));
@@ -137,7 +137,7 @@ Status mkdirs(const std::string& p) {
     if (slash != std::string::npos && slash > 0) {
         std::string parent = p.substr(0, slash);
         // Stop at a device root such as "fs:" or "save:".
-        if (parent.back() != ':') TSV_TRY(mkdirs(parent));
+        if (parent.back() != ':') CXS_TRY(mkdirs(parent));
     }
     if (mkdir(p.c_str(), 0755) != 0 && errno != EEXIST) return os_error("mkdir", p);
     return ok();
@@ -149,7 +149,7 @@ Status remove_all(const std::string& p) {
     if (S_ISDIR(st.st_mode)) {
         auto names = list(p);
         if (!names.ok()) return names.error();
-        for (const auto& n : *names) TSV_TRY(remove_all(join(p, n)));
+        for (const auto& n : *names) CXS_TRY(remove_all(join(p, n)));
         if (rmdir(p.c_str()) != 0) return os_error("rmdir", p);
     } else if (unlink(p.c_str()) != 0) {
         return os_error("unlink", p);
@@ -164,14 +164,14 @@ Status rename(const std::string& from, const std::string& to) {
 
 Status write_file(const std::string& p, const std::string& data) {
     size_t slash = p.find_last_of('/');
-    if (slash != std::string::npos) TSV_TRY(mkdirs(p.substr(0, slash)));
+    if (slash != std::string::npos) CXS_TRY(mkdirs(p.substr(0, slash)));
     std::string tmp = p + ".tmp";
     auto w = create_writer(tmp);
     if (!w.ok()) return w.error();
-    TSV_TRY((*w)->write(data.data(), data.size()));
-    TSV_TRY((*w)->close());
+    CXS_TRY((*w)->write(data.data(), data.size()));
+    CXS_TRY((*w)->close());
     // rename() won't replace an existing file on every platform's devoptab.
-    if (exists(p)) TSV_TRY(remove_all(p));
+    if (exists(p)) CXS_TRY(remove_all(p));
     return rename(tmp, p);
 }
 
@@ -211,14 +211,14 @@ Result<std::vector<std::string>> list(const std::string& dir) {
 Result<std::vector<Entry>> FolderStore::scan() {
     std::vector<Entry> out;
     for (const auto& [area, root] : areas_) {
-        TSV_TRY(recover_swap(root));
-        TSV_TRY(fsutil::hash_tree(root, area, out));
+        CXS_TRY(recover_swap(root));
+        CXS_TRY(fsutil::hash_tree(root, area, out));
     }
     return out;
 }
 
 Result<std::string> FolderStore::resolve(const std::string& path, bool staged) const {
-    TSV_TRY(validate_path(path));
+    CXS_TRY(validate_path(path));
     size_t slash = path.find('/');
     auto it = areas_.find(path.substr(0, slash));
     if (it == areas_.end()) return fail("this save has no " + path.substr(0, slash) + " area");
@@ -233,8 +233,8 @@ Result<std::unique_ptr<Reader>> FolderStore::open(const std::string& path) {
 
 Status FolderStore::begin_replace() {
     for (const auto& [area, root] : areas_) {
-        TSV_TRY(recover_swap(root));
-        TSV_TRY(fsutil::mkdirs(root + kNewSuffix));
+        CXS_TRY(recover_swap(root));
+        CXS_TRY(fsutil::mkdirs(root + kNewSuffix));
     }
     replacing_ = true;
     return ok();
@@ -256,14 +256,14 @@ Status FolderStore::commit_replace() {
         // Leave alone an area the save never had and the snapshot doesn't
         // fill: some games read an empty folder as "a save exists".
         if (names->empty() && !fsutil::exists(root)) {
-            TSV_TRY(fsutil::remove_all(staged));
+            CXS_TRY(fsutil::remove_all(staged));
             continue;
         }
-        TSV_TRY(prepare_staged(staged));
+        CXS_TRY(prepare_staged(staged));
         std::string old = root + kOldSuffix;
-        if (fsutil::exists(root)) TSV_TRY(fsutil::rename(root, old));
-        TSV_TRY(fsutil::rename(staged, root));
-        TSV_TRY(fsutil::remove_all(old));
+        if (fsutil::exists(root)) CXS_TRY(fsutil::rename(root, old));
+        CXS_TRY(fsutil::rename(staged, root));
+        CXS_TRY(fsutil::remove_all(old));
     }
     replacing_ = false;
     return after_commit();
@@ -274,4 +274,4 @@ void FolderStore::abort_replace() {
     replacing_ = false;
 }
 
-}  // namespace transaver
+}  // namespace crossaver

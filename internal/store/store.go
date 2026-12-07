@@ -18,7 +18,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/bulgadev/transaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/manifest"
 )
 
 //go:embed schema.sql

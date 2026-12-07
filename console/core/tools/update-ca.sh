@@ -16,10 +16,10 @@ COUNT=$(grep -c 'BEGIN CERTIFICATE' "$WORK/cacert.pem")
   echo "// Mozilla's certificate authorities, as curl publishes them"
   echo "// (https://curl.se/docs/caextract.html): $COUNT certificates, Mozilla data"
   echo "// as of $DATE. Licensed under the MPL 2.0."
-  echo "#ifdef TSV_TLS"
+  echo "#ifdef CXS_TLS"
   echo "#include <cstddef>"
   echo
-  echo "namespace transaver {"
+  echo "namespace crossaver {"
   echo
   echo "extern const char kCaBundle[];"
   echo "extern const size_t kCaBundleSize;"
@@ -30,7 +30,7 @@ COUNT=$(grep -c 'BEGIN CERTIFICATE' "$WORK/cacert.pem")
   echo ')PEM";'
   echo "const size_t kCaBundleSize = sizeof kCaBundle;"
   echo
-  echo "}  // namespace transaver"
+  echo "}  // namespace crossaver"
   echo "#endif"
 } > src/ca_bundle.cpp
 echo "src/ca_bundle.cpp: $COUNT certificates, Mozilla data as of $DATE"

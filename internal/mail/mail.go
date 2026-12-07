@@ -41,7 +41,7 @@ type SMTP struct {
 	timeout  time.Duration
 }
 
-// NewSMTP parses a server URL and a From address ("transaver
+// NewSMTP parses a server URL and a From address ("crossaver
 // <noreply@example.com>" or just the address).
 func NewSMTP(rawURL, from string) (*SMTP, error) {
 	u, err := url.Parse(rawURL)

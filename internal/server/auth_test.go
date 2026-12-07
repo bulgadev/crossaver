@@ -18,9 +18,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bulgadev/transaver/internal/blobstore"
-	"github.com/bulgadev/transaver/internal/protocol"
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/blobstore"
+	"github.com/bulgadev/crossaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 // outbox is a mail.Sender that keeps messages.

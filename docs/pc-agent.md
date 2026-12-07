@@ -1,8 +1,8 @@
 # PC agent
 
-`transaver` runs on each PC that has emulators. It finds their saves,
+`crossaver` runs on each PC that has emulators. It finds their saves,
 reports their profiles, and syncs every save whose profile is bound to a
-player. The code is in `cmd/transaver` and `internal/agent`, and the
+player. The code is in `cmd/crossaver` and `internal/agent`, and the
 emulator layouts are in [emulators.md](emulators.md).
 
 ## Install
@@ -14,22 +14,22 @@ each). Or build it with `make agent`.
 ## Use
 
 Started from a menu, the Start menu or Finder (no arguments, no
-terminal), `transaver` starts the tray. On Windows that's
-`transaver-tray.exe`, the GUI build of the same program; `transaver.exe`
+terminal), `crossaver` starts the tray. On Windows that's
+`crossaver-tray.exe`, the GUI build of the same program; `crossaver.exe`
 is for the command line.
 
 ```sh
-transaver tray                        # keep syncing, with a tray icon (the usual way)
-transaver autostart on|off            # start the tray at login
-transaver pair http://server:8420     # opens the panel's /link page; approve the code
-transaver detect                      # what it found: emulators, profiles, saves
-transaver sync                        # one pass, prints each save's action
-transaver run                         # keep syncing without a tray; for servers
+crossaver tray                        # keep syncing, with a tray icon (the usual way)
+crossaver autostart on|off            # start the tray at login
+crossaver pair http://server:8420     # opens the panel's /link page; approve the code
+crossaver detect                      # what it found: emulators, profiles, saves
+crossaver sync                        # one pass, prints each save's action
+crossaver run                         # keep syncing without a tray; for servers
 ```
 
 ## The tray
 
-`transaver tray` puts an icon in the tray (the menu bar on macOS) and
+`crossaver tray` puts an icon in the tray (the menu bar on macOS) and
 syncs in the background. Its menu:
 
 - **The status line**: "Up to date · synced 2 minutes ago", "Eden open;
@@ -37,8 +37,8 @@ syncs in the background. Its menu:
   "No emulators found" or "Paused". When there's something to do in the
   panel, clicking it opens the panel.
 - **Sync now**, **Pause syncing**, **Open the panel**.
-- **Start at login**, a checkbox; the same as `transaver autostart`.
-- **Quit transaver**. A pass under way finishes first.
+- **Start at login**, a checkbox; the same as `crossaver autostart`.
+- **Quit crossaver**. A pass under way finishes first.
 
 **Not linked yet**, the tray shows "Not linked to a server" and opens a
 page in the browser with one field, the server's address. Submitting it
@@ -68,14 +68,14 @@ Mac; a build made elsewhere has no tray and says so.
 
 ## Start at login
 
-`transaver autostart on`, or the tray's checkbox, starts `transaver tray`
+`crossaver autostart on`, or the tray's checkbox, starts `crossaver tray`
 when you log in, with each system's mechanism for per-user programs:
 
 | OS | Entry |
 |---|---|
-| Linux | `~/.config/autostart/transaver.desktop` (XDG autostart) |
-| macOS | `~/Library/LaunchAgents/io.github.bulgadev.transaver.plist` |
-| Windows | `transaver` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, running `transaver-tray.exe` when it's installed |
+| Linux | `~/.config/autostart/crossaver.desktop` (XDG autostart) |
+| macOS | `~/Library/LaunchAgents/io.github.bulgadev.crossaver.plist` |
+| Windows | `crossaver` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, running `crossaver-tray.exe` when it's installed |
 
 None of these is a system service: the agent has to run as you, since
 emulator saves are in your home folder. A non-default `-config` is kept
@@ -91,15 +91,15 @@ reported as `unbound` and left alone.
 
 ## Config
 
-`transaver pair` writes the config file, mode 0600, to the OS's user
-config folder: `~/.config/transaver/agent.json`,
-`~/Library/Application Support/transaver/agent.json` or
-`%AppData%\transaver\agent.json`. `-config PATH` picks another.
+`crossaver pair` writes the config file, mode 0600, to the OS's user
+config folder: `~/.config/crossaver/agent.json`,
+`~/Library/Application Support/crossaver/agent.json` or
+`%AppData%\crossaver\agent.json`. `-config PATH` picks another.
 
 ```json
 {
   "server": "http://server:8420",
-  "token": "tsv_...",
+  "token": "cxd_...",
   "emulators": [
     {"type": "eden", "path": "/home/me/.local/share/eden"},
     {"type": "cemu", "path": "/games/cemu"}
@@ -140,14 +140,14 @@ are cached by path, size and modification time.
 
 ## Running as a service
 
-Linux, systemd user unit (`~/.config/systemd/user/transaver.service`):
+Linux, systemd user unit (`~/.config/systemd/user/crossaver.service`):
 
 ```ini
 [Unit]
-Description=transaver save sync
+Description=crossaver save sync
 
 [Service]
-ExecStart=%h/.local/bin/transaver run
+ExecStart=%h/.local/bin/crossaver run
 Restart=on-failure
 
 [Install]
@@ -155,7 +155,7 @@ WantedBy=default.target
 ```
 
 ```sh
-systemctl --user enable --now transaver
+systemctl --user enable --now crossaver
 ```
 
 That's for a machine without a desktop. On a desktop, use the tray and
@@ -163,8 +163,8 @@ Start at login instead.
 
 ## Restores
 
-A pull writes every area of the save to `<folder>.transaver-new`. Only
+A pull writes every area of the save to `<folder>.crossaver-new`. Only
 when all of them are complete and verified does it swap each one in
-through `<folder>.transaver-old`. If the agent dies halfway through a
+through `<folder>.crossaver-old`. If the agent dies halfway through a
 swap, the next scan puts the old folder back. The code is in
 `internal/savefs`, and `TestRecoverInterruptedSwap` covers the crash.

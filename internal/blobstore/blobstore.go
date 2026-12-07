@@ -15,7 +15,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/bulgadev/transaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/manifest"
 )
 
 // ErrHashMismatch means the uploaded bytes do not hash to the claimed value.

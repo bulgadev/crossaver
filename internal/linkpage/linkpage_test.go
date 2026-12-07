@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/blobstore"
-	"github.com/bulgadev/transaver/internal/server"
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/blobstore"
+	"github.com/bulgadev/crossaver/internal/server"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 func TestLinkPage(t *testing.T) {
@@ -84,7 +84,7 @@ func TestLinkPage(t *testing.T) {
 	if _, body := post(page, origin, "", "ftp://x"); !strings.Contains(body, "isn&#39;t a web address") {
 		t.Errorf("bad scheme: %s", body)
 	}
-	if _, body := post(page, origin, "", "http://127.0.0.1:1"); !strings.Contains(body, "doesn&#39;t answer as a transaver server") {
+	if _, body := post(page, origin, "", "http://127.0.0.1:1"); !strings.Contains(body, "doesn&#39;t answer as a crossaver server") {
 		t.Errorf("nothing there: %s", body)
 	}
 
@@ -99,7 +99,7 @@ func TestLinkPage(t *testing.T) {
 	}
 	select {
 	case got := <-linked:
-		if got[0] != ts.URL || !strings.HasPrefix(got[1], "tsv_") {
+		if got[0] != ts.URL || !strings.HasPrefix(got[1], "cxd_") {
 			t.Fatalf("linked with %v", got)
 		}
 	case <-time.After(10 * time.Second):

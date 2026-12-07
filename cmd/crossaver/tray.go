@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/bulgadev/transaver/internal/agent"
-	"github.com/bulgadev/transaver/internal/autostart"
-	"github.com/bulgadev/transaver/internal/linkpage"
-	"github.com/bulgadev/transaver/internal/syncer"
-	"github.com/bulgadev/transaver/internal/tray"
+	"github.com/bulgadev/crossaver/internal/agent"
+	"github.com/bulgadev/crossaver/internal/autostart"
+	"github.com/bulgadev/crossaver/internal/linkpage"
+	"github.com/bulgadev/crossaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/tray"
 )
 
 // maxLog is how big the tray's log grows before it starts over.
@@ -115,7 +115,7 @@ func openLog(path string) (*os.File, error) {
 
 // startEntry is how the tray is started at login: with this config file
 // when it isn't the default one. On Windows the release has a separate
-// transaver-tray.exe, built as a GUI program so no console window opens
+// crossaver-tray.exe, built as a GUI program so no console window opens
 // at login; it's used when it's next to this one.
 func startEntry(cfg *agent.Config) (autostart.Entry, error) {
 	args := []string{"tray"}
@@ -129,7 +129,7 @@ func startEntry(cfg *agent.Config) (autostart.Entry, error) {
 		return e, err
 	}
 	if runtime.GOOS == "windows" {
-		tray := filepath.Join(filepath.Dir(e.Exe), "transaver-tray.exe")
+		tray := filepath.Join(filepath.Dir(e.Exe), "crossaver-tray.exe")
 		if _, err := os.Stat(tray); err == nil {
 			e.Exe = tray
 		}
@@ -143,14 +143,14 @@ func autostartCmd(cfg *agent.Config, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Start at login is %s. Change it with: transaver autostart on|off\n", map[bool]string{true: "on", false: "off"}[on])
+		fmt.Printf("Start at login is %s. Change it with: crossaver autostart on|off\n", map[bool]string{true: "on", false: "off"}[on])
 		return nil
 	}
 	if args[0] == "off" {
 		return autostart.Disable()
 	}
 	if !tray.Available {
-		return errors.New("this build has no menu-bar icon to start; use a launchd agent with transaver run")
+		return errors.New("this build has no menu-bar icon to start; use a launchd agent with crossaver run")
 	}
 	e, err := startEntry(cfg)
 	if err != nil {
@@ -159,7 +159,7 @@ func autostartCmd(cfg *agent.Config, args []string) error {
 	if err := autostart.Enable(e); err != nil {
 		return err
 	}
-	fmt.Println("transaver now starts at login, with its tray icon.")
+	fmt.Println("crossaver now starts at login, with its tray icon.")
 	return nil
 }
 

@@ -1,4 +1,4 @@
-// Package client talks to a transaver server. It is the reference client
+// Package client talks to a crossaver server. It is the reference client
 // for the protocol in docs/protocol.md; the PC agent uses it, and so do the
 // end-to-end tests.
 package client
@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/protocol"
 )
 
 // Client is an authenticated connection to one server.
@@ -109,14 +109,14 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-// Info checks that the server is a transaver server speaking our protocol.
+// Info checks that the server is a crossaver server speaking our protocol.
 func (c *Client) Info(ctx context.Context) (protocol.Info, error) {
 	var info protocol.Info
 	if err := c.call(ctx, http.MethodGet, "/api/v1/info", nil, &info); err != nil {
 		return info, err
 	}
-	if info.Server != "transaver" {
-		return info, errors.New("client: not a transaver server")
+	if info.Server != "crossaver" {
+		return info, errors.New("client: not a crossaver server")
 	}
 	if info.Protocol != protocol.Version {
 		return info, fmt.Errorf("client: server speaks protocol %d, this client %d", info.Protocol, protocol.Version)

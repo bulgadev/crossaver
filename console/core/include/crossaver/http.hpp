@@ -3,7 +3,7 @@
 // It does what the protocol needs and no more: one request per connection,
 // Content-Length request bodies (buffered or streamed), and responses with
 // Content-Length or chunked encoding. HTTPS goes through mbedTLS when the
-// build defines TSV_TLS (see src/tls.cpp); without it, only http:// works.
+// build defines CXS_TLS (see src/tls.cpp); without it, only http:// works.
 #pragma once
 
 #include <cstdint>
@@ -11,10 +11,10 @@
 #include <utility>
 #include <vector>
 
-#include "transaver/platform.hpp"
-#include "transaver/result.hpp"
+#include "crossaver/platform.hpp"
+#include "crossaver/result.hpp"
 
-namespace transaver {
+namespace crossaver {
 
 struct HttpRequest {
     std::string method;
@@ -46,7 +46,7 @@ struct Url {
     bool tls = false;       // https://
 };
 
-#ifdef TSV_TLS
+#ifdef CXS_TLS
 inline constexpr bool kHttpsSupported = true;
 #else
 inline constexpr bool kHttpsSupported = false;
@@ -83,4 +83,4 @@ public:
 
 Result<HttpResponse> read_response(ByteSource& src, Writer* sink, size_t max_body = 8 << 20);
 
-}  // namespace transaver
+}  // namespace crossaver

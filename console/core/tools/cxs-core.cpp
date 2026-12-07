@@ -1,12 +1,12 @@
-// tsv-core runs the console sync engine on a PC. It exists to test the C++
+// cxs-core runs the console sync engine on a PC. It exists to test the C++
 // core against a real server (see test/coreinterop) and to debug a server
 // without a console at hand.
 //
-//   tsv-core pair <server-url> <name>
-//   tsv-core sync <server-url> <token> <game> <profile> <account-dir> [<device-dir>]
-//   tsv-core lines <server-url> <token> <profile>
+//   cxs-core pair <server-url> <name>
+//   cxs-core sync <server-url> <token> <game> <profile> <account-dir> [<device-dir>]
+//   cxs-core lines <server-url> <token> <profile>
 //
-// For https, TSV_CA_FILE names a PEM file of extra authorities to trust.
+// For https, CXS_CA_FILE names a PEM file of extra authorities to trust.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -16,11 +16,11 @@
 #include <sstream>
 #include <thread>
 
-#include "transaver/client.hpp"
-#include "transaver/engine.hpp"
-#include "transaver/folder_store.hpp"
+#include "crossaver/client.hpp"
+#include "crossaver/engine.hpp"
+#include "crossaver/folder_store.hpp"
 
-using namespace transaver;
+using namespace crossaver;
 
 namespace {
 
@@ -31,16 +31,16 @@ public:
 };
 
 int die(const Error& e) {
-    std::fprintf(stderr, "tsv-core: %s\n", e.message.c_str());
+    std::fprintf(stderr, "cxs-core: %s\n", e.message.c_str());
     return 1;
 }
 
 int usage() {
     std::fprintf(stderr,
                  "usage:\n"
-                 "  tsv-core pair <server-url> <name>\n"
-                 "  tsv-core sync <server-url> <token> <game> <profile> <account-dir> [<device-dir>]\n"
-                 "  tsv-core lines <server-url> <token> <profile>\n");
+                 "  cxs-core pair <server-url> <name>\n"
+                 "  cxs-core sync <server-url> <token> <game> <profile> <account-dir> [<device-dir>]\n"
+                 "  cxs-core lines <server-url> <token> <profile>\n");
     return 2;
 }
 
@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
     auto url = parse_url(argv[2]);
     if (!url.ok()) return die(url.error());
     TlsOptions tls;
-    if (const char* ca = std::getenv("TSV_CA_FILE")) {
+    if (const char* ca = std::getenv("CXS_CA_FILE")) {
         std::ifstream f(ca, std::ios::binary);
         if (!f) return die(fail(std::string("can't read ") + ca));
         std::stringstream ss;
@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
                 return 0;
             }
         }
-        std::fprintf(stderr, "tsv-core: pairing code expired\n");
+        std::fprintf(stderr, "cxs-core: pairing code expired\n");
         return 1;
     }
 

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 // Signing in to the panel.
@@ -23,8 +23,8 @@ import (
 // one-time code; whoever opens it creates the owner account.
 
 const (
-	sessionCookie = "transaver_session"
-	loginCookie   = "transaver_login"
+	sessionCookie = "crossaver_session"
+	loginCookie   = "crossaver_login"
 )
 
 // loginOptions says which ways in the sign-in page offers.
@@ -241,7 +241,7 @@ func (p *panel) login(w http.ResponseWriter, r *http.Request) {
 		if next != "/" {
 			link += "&next=" + url.QueryEscape(next)
 		}
-		if err := p.Mail.Send(ctx, email, "Your transaver sign-in link", loginEmail(link, l.Code)); err != nil {
+		if err := p.Mail.Send(ctx, email, "Your crossaver sign-in link", loginEmail(link, l.Code)); err != nil {
 			p.Log.Error("sending sign-in email", "error", err)
 			w.WriteHeader(http.StatusBadGateway)
 			p.render(w, r, loginPage(p.loginOptions(), email, next,
@@ -257,7 +257,7 @@ func (p *panel) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func loginEmail(link, code string) string {
-	return fmt.Sprintf(`To sign in to transaver, open this link:
+	return fmt.Sprintf(`To sign in to crossaver, open this link:
 
 %s
 

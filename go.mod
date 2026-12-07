@@ -1,4 +1,4 @@
-module github.com/bulgadev/transaver
+module github.com/bulgadev/crossaver
 
 go 1.27.0
 

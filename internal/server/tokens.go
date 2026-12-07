@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 // scopeWords says what each scope lets a token do, in the panel's words.

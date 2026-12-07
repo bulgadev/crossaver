@@ -1,4 +1,4 @@
-// transaver for the Wii U, as an Aroma plugin.
+// crossaver for the Wii U, as an Aroma plugin.
 //
 // Every time the Wii U Menu starts (at boot, and each time a game is
 // closed) a background thread syncs every bound account's saves. When a
@@ -11,11 +11,11 @@
 
 #include "sync.hpp"
 
-WUPS_PLUGIN_NAME("transaver");
-WUPS_PLUGIN_DESCRIPTION("Syncs game saves with a transaver server");
+WUPS_PLUGIN_NAME("crossaver");
+WUPS_PLUGIN_DESCRIPTION("Syncs game saves with a crossaver server");
 WUPS_PLUGIN_VERSION("v0.1.0");
-WUPS_PLUGIN_AUTHOR("transaver contributors");
-WUPS_PLUGIN_LICENSE("see the transaver repository");
+WUPS_PLUGIN_AUTHOR("crossaver contributors");
+WUPS_PLUGIN_LICENSE("see the crossaver repository");
 
 // WUPS_PLUGIN_NAME already sets up sockets, newlib and threads; the SD
 // card ("fs:/vol/external01") needs the devoptab.

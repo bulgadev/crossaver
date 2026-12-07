@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 // The public API, with a token per scope, against devices that sync what
@@ -80,7 +80,7 @@ func TestPublicAPI(t *testing.T) {
 	if resp.Header.Get("WWW-Authenticate") == "" || resp.Header.Get("Access-Control-Allow-Origin") != "*" {
 		t.Errorf("401 headers: %v", resp.Header)
 	}
-	resp, b = call("GET", "/games", "tsa_not-a-real-token", nil)
+	resp, b = call("GET", "/games", "cxa_not-a-real-token", nil)
 	expect(resp, b, 401, "unauthorized")
 	resp, b = call("GET", "/games", devices, nil)
 	if e := expect(resp, b, 403, "insufficient_scope"); e.Scope != "saves:read" {

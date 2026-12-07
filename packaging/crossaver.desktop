@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=transaver
+Name=crossaver
 GenericName=Save sync
 Comment=Keeps emulator saves in sync with your consoles
-Exec=transaver tray
-Icon=transaver
+Exec=crossaver tray
+Icon=crossaver
 Terminal=false
 Categories=Game;Utility;
 Keywords=save;sync;switch;wiiu;eden;ryujinx;cemu;

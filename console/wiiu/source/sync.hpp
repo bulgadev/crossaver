@@ -9,7 +9,7 @@
 
 namespace wiiu {
 
-inline constexpr char kDataDir[] = "fs:/vol/external01/wiiu/transaver";
+inline constexpr char kDataDir[] = "fs:/vol/external01/wiiu/crossaver";
 
 class Worker {
 public:

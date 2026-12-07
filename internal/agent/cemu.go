@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/bulgadev/transaver/internal/manifest"
-	"github.com/bulgadev/transaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/savefs"
 )
 
 // Cemu is the layout of the Cemu Wii U emulator, which copies the

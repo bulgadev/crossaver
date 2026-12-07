@@ -2,8 +2,8 @@ package server
 
 import (
 	"fmt"
-	"github.com/bulgadev/transaver/internal/store"
-	"github.com/bulgadev/transaver/internal/transfer"
+	"github.com/bulgadev/crossaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/transfer"
 	"net/url"
 	"slices"
 	"time"
@@ -22,7 +22,7 @@ templ page(title string, nav string) {
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<title>{ title } · transaver</title>
+			<title>{ title } · crossaver</title>
 			<link rel="stylesheet" href="/static/style.css"/>
 			<link rel="icon" href="/static/icon.svg" type="image/svg+xml"/>
 			<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"/>
@@ -37,12 +37,12 @@ templ page(title string, nav string) {
 			if nav != "" {
 				<div class="shell">
 					<aside class="sidebar">
-						<a class="brand" href="/">transaver</a>
+						<a class="brand" href="/">crossaver</a>
 						@navLinks(nav)
 						@accountBox()
 					</aside>
 					<header class="topbar">
-						<a class="brand" href="/">transaver</a>
+						<a class="brand" href="/">crossaver</a>
 						<details class="menu">
 							<summary>Menu</summary>
 							<div class="menu-panel">
@@ -57,7 +57,7 @@ templ page(title string, nav string) {
 				</div>
 			} else {
 				<main class="single">
-					<a class="brand" href="/">transaver</a>
+					<a class="brand" href="/">crossaver</a>
 					{ children... }
 				</main>
 			}
@@ -175,7 +175,7 @@ templ loginPage(o loginOptions, email, next, problem string) {
 					</div>
 				}
 				<p>This server can't send email, so sign-in links come from the server itself. On the machine that runs it, run:</p>
-				<pre>transaver-server login-link</pre>
+				<pre>crossaver-server login-link</pre>
 				<p class="muted">It prints a link that signs you in once. With Docker, put <code>docker exec &lt;container&gt;</code> in front.</p>
 			}
 		</section>
@@ -219,7 +219,7 @@ templ codePage(email, next, problem string) {
 templ verifyPage(token, next string) {
 	@page("Sign in", "") {
 		<section class="box">
-			<h1>Sign in to transaver</h1>
+			<h1>Sign in to crossaver</h1>
 			<form method="post" action="/login/verify" hx-boost="false">
 				<input type="hidden" name="t" value={ token }/>
 				<input type="hidden" name="next" value={ next }/>
@@ -732,7 +732,7 @@ templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []sto
 				</div>
 				<p class="muted" data-passkey-missing>This browser can't make passkeys.</p>
 			} else {
-				<p class="muted">Passkeys only work when this server is reached over HTTPS at a fixed address. Whoever runs it can set one with <code>TRANSAVER_URL</code>.</p>
+				<p class="muted">Passkeys only work when this server is reached over HTTPS at a fixed address. Whoever runs it can set one with <code>CROSSAVER_URL</code>.</p>
 			}
 		</section>
 		<section>

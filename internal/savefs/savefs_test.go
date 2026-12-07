@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bulgadev/transaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/manifest"
 )
 
 func write(t *testing.T, p, content string) {

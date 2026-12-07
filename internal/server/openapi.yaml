@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
-  title: transaver public API
+  title: crossaver public API
   version: "1"
   description: |
     Your games, their versions, downloads and uploads, for your own
     programs. Create an access token under Settings in the panel and send
-    it as `Authorization: Bearer tsa_…`.
+    it as `Authorization: Bearer cxa_…`.
 
     Words: a **game** is one game for one player (the panel's game page).
     A **snapshot** is one version of its save. The game's
@@ -88,7 +88,7 @@ paths:
 
         The zip can be in any layout the panel's upload recognises: an Eden,
         Cemu or Ryujinx folder, a JKSV or Checkpoint backup, a zip
-        downloaded from transaver, or a plain save folder.
+        downloaded from crossaver, or a plain save folder.
 
         `base` is the version the save was made from. If it isn't the
         current version any more, the upload is refused with `409` and
@@ -120,7 +120,7 @@ paths:
                   layout:
                     type: string
                     description: How the zip was read.
-                    enum: [yuzu, transaver, cemu, ryujinx, plain]
+                    enum: [yuzu, crossaver, cemu, ryujinx, plain]
                   snapshot: { $ref: "#/components/schemas/Snapshot" }
         "400":
           description: "`bad_request`: `base` is missing."
@@ -169,7 +169,7 @@ paths:
         - name: format
           in: query
           description: |
-            One of the game's `formats`. Empty (the default) is transaver's
+            One of the game's `formats`. Empty (the default) is crossaver's
             own layout: `account/` and `device/` at the top.
           schema: { type: string, default: "" }
       responses:
@@ -224,7 +224,7 @@ components:
       type: http
       scheme: bearer
       description: |
-        An access token from Settings in the panel, starting with `tsa_`.
+        An access token from Settings in the panel, starting with `cxa_`.
         Scopes: `saves:read` (games, versions, downloads), `saves:write`
         (uploads), `devices:read` (devices).
 
@@ -273,13 +273,13 @@ components:
           description: Two devices changed the save from the same version, and someone has to choose in the panel.
         formats:
           type: array
-          description: The layouts a version can be downloaded in. The first is transaver's own, with an empty `format`.
+          description: The layouts a version can be downloaded in. The first is crossaver's own, with an empty `format`.
           items:
             type: object
             required: [format, name]
             properties:
               format: { type: string, examples: ["", "jksv", "yuzu:EC573727F509799675F6E5112C581D7E", "cemu:80000001"] }
-              name: { type: string, examples: ["transaver", "JKSV or Checkpoint", "Eden · Ana"] }
+              name: { type: string, examples: ["crossaver", "JKSV or Checkpoint", "Eden · Ana"] }
 
     Snapshot:
       type: object

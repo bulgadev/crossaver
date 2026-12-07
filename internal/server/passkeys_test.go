@@ -232,7 +232,7 @@ func TestPasskeysFromElsewhereAreRefused(t *testing.T) {
 	// A phishing site relaying our challenge: the browser puts its own
 	// origin in the signed data.
 	phished := *key
-	phished.origin = "https://transaver.example.net"
+	phished.origin = "https://crossaver.example.net"
 	if _, status, _ := s.signInWith(&phished, "/"); status != http.StatusUnauthorized {
 		t.Fatalf("answer for another origin: %d", status)
 	}

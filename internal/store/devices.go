@@ -198,7 +198,7 @@ func (s *Store) PollPairing(ctx context.Context, pollSecret string) (Device, str
 			return ErrPairingPending
 		}
 
-		token = "tsv_" + newSecret()
+		token = "cxd_" + newSecret()
 		now := s.unix()
 		res, err := tx.ExecContext(ctx, `
 			INSERT INTO devices (account_id, name, kind, token_hash, created_at) VALUES (?, ?, ?, ?, ?)`,

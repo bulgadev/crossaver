@@ -5,7 +5,7 @@ travel separately as raw bytes, addressed by their SHA-256. The Go types
 are in `internal/protocol`, and the C++ client is
 `console/core/src/client.cpp`.
 
-Every request may send `X-Transaver-Protocol: 1`. A server that doesn't
+Every request may send `X-Crossaver-Protocol: 1`. A server that doesn't
 speak that version answers `400` with code `protocol`, instead of
 misreading the request. `GET /api/v1/info` reports the server's version.
 
@@ -19,7 +19,7 @@ don't need a new protocol version.
 | Game | `<platform>:<title id>`, uppercase hex | `switch:0100F2C0115B6000`, `wiiu:00050000-101C9500` |
 | Profile | chosen by the device, unique per device | `switch:EC573727F509799675F6E5112C581D7E`, `eden:EC57...`, `ryujinx:0000...0001`, `cemu:80000001` |
 | Hash | SHA-256, 64 lowercase hex digits | |
-| Device token | `tsv_` + 43 base64url characters | |
+| Device token | `cxd_` + 43 base64url characters | |
 
 A Switch game is the application ID its save belongs to, which is the base
 game's ID (updates and DLC have no saves of their own). A Wii U game is the
@@ -101,7 +101,7 @@ POST /api/v1/pair        {"name": "Switch", "kind": "console"}
 
 POST /api/v1/pair/poll   {"poll_secret": "..."}
 → 200 {"status": "pending"}
-→ 200 {"status": "approved", "token": "tsv_...", "device_id": 4}
+→ 200 {"status": "approved", "token": "cxd_...", "device_id": 4}
 → 404 not_found      (expired, or the token was already collected)
 ```
 
@@ -113,13 +113,13 @@ joins their account.
 `link_url` is that page with the code filled in, like RFC 8628's
 `verification_uri_complete`: the PC agent opens it in a browser, and the
 consoles show it without the query (`…/link`) next to the code. It uses
-the server's configured address (`TRANSAVER_URL`), or else the address
+the server's configured address (`CROSSAVER_URL`), or else the address
 the device used to reach it. Servers from before accounts leave it out,
 and clients fall back to "approve this code in the panel". The token is created when the device first polls
 after approval, and is returned exactly once. The server stores only its
 SHA-256.
 
-All other endpoints need `Authorization: Bearer tsv_...`.
+All other endpoints need `Authorization: Bearer cxd_...`.
 
 ## Profiles
 

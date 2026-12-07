@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bulgadev/transaver/internal/manifest"
-	"github.com/bulgadev/transaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/savefs"
 )
 
 // Yuzu is the layout of Eden, Citron, Sudachi and yuzu, which share it.
@@ -29,7 +29,7 @@ import (
 // user differently: the legacy name prints the 128-bit id as a number (high
 // half first, uppercase), the newer one prints its bytes in memory order
 // (lowercase), which on little-endian machines is the legacy name with its
-// bytes reversed. Profile ids in transaver use the legacy spelling.
+// bytes reversed. Profile ids in crossaver use the legacy spelling.
 type Yuzu struct {
 	Flavor string // "eden", "citron", "sudachi" or "yuzu"
 	Dir    string // the user folder, holding nand/

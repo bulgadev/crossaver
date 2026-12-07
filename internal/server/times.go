@@ -22,7 +22,7 @@ import (
 	_ "time/tzdata" // the distroless image has no zoneinfo of its own
 )
 
-const tzCookie = "transaver_tz"
+const tzCookie = "crossaver_tz"
 
 var (
 	zoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$`)

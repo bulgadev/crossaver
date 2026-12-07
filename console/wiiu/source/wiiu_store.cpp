@@ -10,35 +10,35 @@ std::string fsa_path(const std::string& path) {
     return "/vol/" + path.substr(0, colon) + path.substr(colon + 1);
 }
 
-transaver::Status Store::set_mode(const std::string& path) {
+crossaver::Status Store::set_mode(const std::string& path) {
     FSError err = FSAChangeMode(fsa_, fsa_path(path).c_str(), static_cast<FSMode>(0x666));
     if (err != FS_ERROR_OK) {
         char buf[32];
         std::snprintf(buf, sizeof buf, "%d", int(err));
-        return transaver::fail("can't set permissions on " + path + " (FSA error " + buf + ")");
+        return crossaver::fail("can't set permissions on " + path + " (FSA error " + buf + ")");
     }
-    return transaver::ok();
+    return crossaver::ok();
 }
 
-transaver::Status Store::prepare_staged(const std::string& dir) {
-    TSV_TRY(set_mode(dir));
-    auto names = transaver::fsutil::list(dir);
+crossaver::Status Store::prepare_staged(const std::string& dir) {
+    CXS_TRY(set_mode(dir));
+    auto names = crossaver::fsutil::list(dir);
     if (!names.ok()) return names.error();
     for (const auto& n : *names) {
-        std::string p = transaver::fsutil::join(dir, n);
-        if (transaver::fsutil::is_dir(p)) {
-            TSV_TRY(prepare_staged(p));
+        std::string p = crossaver::fsutil::join(dir, n);
+        if (crossaver::fsutil::is_dir(p)) {
+            CXS_TRY(prepare_staged(p));
         } else {
-            TSV_TRY(set_mode(p));
+            CXS_TRY(set_mode(p));
         }
     }
-    return transaver::ok();
+    return crossaver::ok();
 }
 
-transaver::Status Store::after_commit() {
+crossaver::Status Store::after_commit() {
     FSError err = FSAFlushVolume(fsa_, ("/vol/" + volume_).c_str());
-    if (err != FS_ERROR_OK) return transaver::fail("the save was written, but flushing the volume failed");
-    return transaver::ok();
+    if (err != FS_ERROR_OK) return crossaver::fail("the save was written, but flushing the volume failed");
+    return crossaver::ok();
 }
 
 }  // namespace wiiu

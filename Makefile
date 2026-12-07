@@ -8,13 +8,13 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 all: server agent
 
 server:
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/transaver-server ./cmd/transaver-server
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/crossaver-server ./cmd/crossaver-server
 
 # The macOS menu-bar icon needs cgo; everywhere else the agent is pure Go.
 AGENT_CGO := $(if $(filter Darwin,$(shell uname -s)),1,0)
 
 agent:
-	CGO_ENABLED=$(AGENT_CGO) go build -trimpath -ldflags "$(LDFLAGS)" -o bin/transaver ./cmd/transaver
+	CGO_ENABLED=$(AGENT_CGO) go build -trimpath -ldflags "$(LDFLAGS)" -o bin/crossaver ./cmd/crossaver
 
 test: test-go test-core
 
@@ -33,8 +33,8 @@ switch:
 	docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)":/src -w /src/console/switch devkitpro/devkita64 make
 
 wiiu:
-	docker build -q -t transaver-wiiu-build console/wiiu
-	docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)":/src transaver-wiiu-build make
+	docker build -q -t crossaver-wiiu-build console/wiiu
+	docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)":/src crossaver-wiiu-build make
 
 # Regenerate the panel's Go code after editing panel.templ.
 panel:

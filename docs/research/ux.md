@@ -47,7 +47,7 @@ Microsoft's game-save guidance for developers argues against prompting
 per file. "Prompting for each conflicting atomic unit separately makes
 conflict resolution overwhelming". It asks for one choice: keep this
 device's save or the cloud's. This is the one primary-source UX argument
-found, and it matches how transaver treats a save: one manifest, one
+found, and it matches how crossaver treats a save: one manifest, one
 choice.
 
 ### Ludusavi: honest, but manual
@@ -109,7 +109,7 @@ concludes that "an even better design would provide the user with the
 opportunity to undo". Smashing Magazine (2024) and Andy Matuschak's notes
 argue the same.
 
-transaver never deletes a snapshot. Every restore and every conflict
+crossaver never deletes a snapshot. Every restore and every conflict
 choice can be undone, so the panel can act immediately and offer
 **Undo**, instead of asking "Are you sure?".
 
@@ -160,10 +160,10 @@ No independent conversion study comparing the two was found.
 For self-hosting, a first-run setup that creates the owner account
 should replace "copy the admin token from the logs".
 
-## Not looking AI-generated
+## Not looking like a template
 
-Practitioner articles (not research, and some written by vendors) agree
-on the tells:
+Design articles (not research, and some written by vendors) agree on
+what makes a web app look generic:
 
 - the indigo or purple gradient, glass cards, a centred hero over three
   identical cards;
@@ -189,7 +189,7 @@ The research suggests a process more than a style: pick the direction
 first, write it down as tokens and rules, and test every screen against
 real data.
 
-## Principles for transaver
+## Principles for crossaver
 
 From the above:
 
@@ -243,7 +243,7 @@ From the above:
   [Jean Galea](https://jeangalea.com/backup-android-retro-gaming/)
 - Login: [1Password](https://blog.1password.com/passkeys-vs-magic-links-differences),
   [MojoAuth](https://mojoauth.com/blog/login-success-rates-passkeys-otp-magic-links-passwords) (a vendor; it states that its numbers are proxies)
-- AI look: [prg.sh](https://prg.sh/ramblings/Why-Your-AI-Keeps-Building-the-Same-Purple-Gradient-Website),
+- Generic look: [prg.sh](https://prg.sh/ramblings/Why-Your-AI-Keeps-Building-the-Same-Purple-Gradient-Website),
   [Taste Profile](https://tasteprofile.io/blog/why-ai-generated-ui-looks-generic),
   [Rottoways](https://rottoways.com/blog/ai-generated-website-looks-generic),
   [Joshua Snoddy](https://www.joshuasnoddy.com/blog/make-ai-built-site-not-look-ai/)

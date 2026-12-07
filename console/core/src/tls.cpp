@@ -7,7 +7,7 @@
 // OS on a PC, and mbedtls_hardware_poll on a console, which devkitPro's
 // build implements (with csrng on the Switch, so the app has to start
 // that service).
-#ifdef TSV_TLS
+#ifdef CXS_TLS
 
 #include <sys/socket.h>
 
@@ -26,7 +26,7 @@
 
 #include "net.hpp"
 
-namespace transaver {
+namespace crossaver {
 
 extern const char kCaBundle[];
 extern const size_t kCaBundleSize;
@@ -91,7 +91,7 @@ public:
     }
 
     Status handshake(const std::string& host) {
-        static const char kPers[] = "transaver";
+        static const char kPers[] = "crossaver";
         int rc = mbedtls_ctr_drbg_seed(&drbg_, mbedtls_entropy_func, &entropy_,
                                        reinterpret_cast<const unsigned char*>(kPers), sizeof kPers - 1);
         if (rc != 0) return fail("https: no randomness to start a secure connection with: " + mbed_error(rc));
@@ -220,11 +220,11 @@ Result<std::unique_ptr<Conn>> tls(Socket& sock, const std::string& host, const T
     auto chain = trusted(opts.extra_ca_pem);
     if (!chain.ok()) return chain.error();
     auto conn = std::make_unique<TlsConn>(sock, std::move(*chain));
-    TSV_TRY(conn->handshake(host));
+    CXS_TRY(conn->handshake(host));
     return std::unique_ptr<Conn>(std::move(conn));
 }
 
 }  // namespace net
-}  // namespace transaver
+}  // namespace crossaver
 
-#endif  // TSV_TLS
+#endif  // CXS_TLS

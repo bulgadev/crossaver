@@ -21,8 +21,8 @@ token is shown once; the server keeps only its SHA-256.
 | `saves:write` | uploading |
 | `devices:read` | listing devices and their profiles |
 
-Send it as `Authorization: Bearer tsa_…`. Access tokens start with
-`tsa_` and device tokens with `tsv_`, so either is easy to recognise if
+Send it as `Authorization: Bearer cxa_…`. Access tokens start with
+`cxa_` and device tokens with `cxd_`, so either is easy to recognise if
 it leaks. Deleting a token in Settings stops it on its next request.
 
 ## Words
@@ -34,7 +34,7 @@ game's `current_snapshot` is the save devices get.
 ## Example
 
 ```sh
-TOKEN=tsa_...
+TOKEN=cxa_...
 API=https://saves.example.com/api/public/v1
 
 # Games, with their current version and download formats.
@@ -53,7 +53,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/zip" \
 `POST /games/{id}/upload?base=<version>` takes a zip as the request body.
 The zip can be in any layout the panel's upload recognises
 ([transfer.md](transfer.md)): an Eden, Cemu or Ryujinx folder, a JKSV or
-Checkpoint backup, a zip transaver gave out, or a plain save folder.
+Checkpoint backup, a zip crossaver gave out, or a plain save folder.
 
 `base` is the version the save was made from, and it's required. If it's
 still the current version, the upload becomes the current one, with

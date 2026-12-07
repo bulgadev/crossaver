@@ -12,10 +12,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bulgadev/transaver/internal/blobstore"
-	"github.com/bulgadev/transaver/internal/manifest"
-	"github.com/bulgadev/transaver/internal/store"
-	"github.com/bulgadev/transaver/internal/transfer"
+	"github.com/bulgadev/crossaver/internal/blobstore"
+	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/transfer"
 )
 
 // Limits for a save uploaded in the panel. Saves are rarely more than a

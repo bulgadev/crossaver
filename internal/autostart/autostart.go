@@ -12,10 +12,10 @@ import (
 )
 
 // Name identifies the entry in each OS's list of login items.
-const Name = "transaver"
+const Name = "crossaver"
 
 // label is the macOS LaunchAgent label.
-const label = "io.github.bulgadev.transaver"
+const label = "io.github.bulgadev.crossaver"
 
 // Entry is a program to start at login.
 type Entry struct {

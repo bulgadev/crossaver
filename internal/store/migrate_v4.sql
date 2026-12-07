@@ -1,6 +1,6 @@
 -- Schema version 4: signing in with Google or GitHub.
 
--- An identity is an account at a sign-in provider, linked to a transaver
+-- An identity is an account at a sign-in provider, linked to a crossaver
 -- account. The provider's own user id is the key, not the email address,
 -- so changing the address at the provider doesn't lose the link.
 CREATE TABLE identities (

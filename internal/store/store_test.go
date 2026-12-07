@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/manifest"
-	"github.com/bulgadev/transaver/internal/syncrule"
+	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/syncrule"
 )
 
 const game = "switch:0100F2C0115B6000"

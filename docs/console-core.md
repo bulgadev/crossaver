@@ -13,12 +13,12 @@ in step by tests, not by convention (see [Testing](#testing)).
 
 | File | What it does |
 | --- | --- |
-| `result.hpp` | `Result<T>` and `Status`. Console builds have exceptions off, so every call that can fail returns one. `TSV_TRY` propagates an error. |
+| `result.hpp` | `Result<T>` and `Status`. Console builds have exceptions off, so every call that can fail returns one. `CXS_TRY` propagates an error. |
 | `sha256.*` | Portable SHA-256. Loads words big-endian byte by byte, so it is the same code on the Wii U's PowerPC and on x86 or ARM. |
 | `json.*` | A small JSON reader and writer. Integers only: the protocol has no fractions, and a fraction is rejected, not rounded. Input size and nesting depth are capped. |
 | `manifest.*` | The canonical manifest and its hash, byte for byte like `internal/manifest`. Path validation is the same rule set, including UTF-8 well-formedness. |
 | `http.*` | HTTP/1.1 over BSD sockets: one request per connection, streamed request bodies, Content-Length or chunked responses. Timeouts use `select()`, because the Wii U's sockets have no `SO_RCVTIMEO`. Response parsing is separate from the socket so tests feed it canned bytes. |
-| `tls.cpp`, `ca_bundle.cpp`, `net.hpp` | HTTPS, when the build defines `TSV_TLS` (see [HTTPS](#https)). |
+| `tls.cpp`, `ca_bundle.cpp`, `net.hpp` | HTTPS, when the build defines `CXS_TLS` (see [HTTPS](#https)). |
 | `client.*` | One method per endpoint in the protocol. |
 | `engine.*` | `Engine::sync(Target)`: the plan, push and pull steps. |
 | `platform.hpp` | What a platform supplies: a `SaveStore` per save and a `Log`. |
@@ -50,9 +50,9 @@ platform gets there differs:
   committing. The journal has a fixed size per save, so a restore larger
   than it can't be done in one commit; [switch-app.md](switch-app.md)
   covers what happens then.
-- `FolderStore` writes every area in full to `<folder>.transaver-new`.
+- `FolderStore` writes every area in full to `<folder>.crossaver-new`.
   Once all of them are complete, it swaps each one in through
-  `<folder>.transaver-old`. If a crash interrupts the swap, the next
+  `<folder>.crossaver-old`. If a crash interrupts the swap, the next
   `scan()` puts the old folder back. This is the same scheme as
   `internal/savefs` in Go.
 
@@ -76,7 +76,7 @@ A `retry` error restarts the whole sync, at most three times.
 ## HTTPS
 
 `SocketTransport` speaks HTTPS for `https://` addresses when the build
-defines `TSV_TLS`, which the Switch build and the native build do. It
+defines `CXS_TLS`, which the Switch build and the native build do. It
 uses mbedTLS 2.28, the version devkitPro ships for both consoles and
 Debian and Ubuntu package as `libmbedtls-dev`.
 
@@ -103,7 +103,7 @@ Debian and Ubuntu package as `libmbedtls-dev`.
 - Each request is still its own connection, so each pays for a
   handshake. A sync makes a few requests per changed file.
 
-Without `TSV_TLS`, `parse_url` refuses `https://` with a message saying
+Without `CXS_TLS`, `parse_url` refuses `https://` with a message saying
 the build can't use it.
 
 ## Testing
@@ -115,7 +115,7 @@ cd build && ctest
 ```
 
 The native build needs mbedTLS (`libmbedtls-dev`; or configure with
-`-DTSV_TLS=OFF` to build without HTTPS). It turns on AddressSanitizer
+`-DCXS_TLS=OFF` to build without HTTPS). It turns on AddressSanitizer
 and UBSan, and uses `-fno-exceptions -fno-rtti` like the console builds.
 Two test suites run:
 
@@ -123,7 +123,7 @@ Two test suites run:
   `internal/manifest`, path rules, JSON edge cases, HTTP framing, and the
   folder store's swap and crash recovery.
 - `interop` runs `go test ./test/coreinterop`. It starts the real server
-  in-process, pairs `tsv-core` (the engine as a command-line tool) and the
+  in-process, pairs `cxs-core` (the engine as a command-line tool) and the
   Go engine as two devices, and syncs one save back and forth between
   them. It checks that the bytes on disk match after every step, and that
   a conflict overwrites neither side. The file names are chosen to expose
@@ -132,12 +132,12 @@ Two test suites run:
   authority, an expired certificate, another name and a plain HTTP port
   are each refused with the right message.
 
-`tsv-core` is useful on its own for poking at a server:
+`cxs-core` is useful on its own for poking at a server:
 
 ```sh
-tsv-core pair http://server:8420 my-test
-tsv-core sync http://server:8420 tsv_... switch:0100F2C0115B6000 switch:<user> ./acct ./dev
-TSV_CA_FILE=ca.pem tsv-core lines https://saves.lan tsv_... switch:<user>   # a private authority
+cxs-core pair http://server:8420 my-test
+cxs-core sync http://server:8420 cxd_... switch:0100F2C0115B6000 switch:<user> ./acct ./dev
+CXS_CA_FILE=ca.pem cxs-core lines https://saves.lan cxd_... switch:<user>   # a private authority
 ```
 
 ## Limits

@@ -3,16 +3,16 @@
 // the two in step.
 package protocol
 
-import "github.com/bulgadev/transaver/internal/manifest"
+import "github.com/bulgadev/crossaver/internal/manifest"
 
 // Version is bumped on any incompatible change. Clients send it in the
-// X-Transaver-Protocol header and the server refuses versions it does not
+// X-Crossaver-Protocol header and the server refuses versions it does not
 // speak.
 const Version = 1
 
 // Header names.
 const (
-	HeaderProtocol = "X-Transaver-Protocol"
+	HeaderProtocol = "X-Crossaver-Protocol"
 )
 
 // Info is the answer to GET /api/v1/info, which needs no token.

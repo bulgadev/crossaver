@@ -1,6 +1,6 @@
 {
-  "name": "transaver",
-  "short_name": "transaver",
+  "name": "crossaver",
+  "short_name": "crossaver",
   "description": "Your game saves, on every device.",
   "start_url": "/",
   "scope": "/",

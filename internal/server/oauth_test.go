@@ -76,7 +76,7 @@ func (f *fakeProvider) provider() *OAuthProvider {
 }
 
 // approve plays the person signing in at the provider: it reads the
-// authorization request and returns the redirect back to transaver.
+// authorization request and returns the redirect back to crossaver.
 func (f *fakeProvider) approve(authorize string, sub, email string, verified bool) string {
 	f.t.Helper()
 	u, err := url.Parse(authorize)
@@ -103,7 +103,7 @@ func newOAuthSite(t *testing.T, registration bool) (*site, *fakeProvider) {
 }
 
 // signInWithGoogle runs the whole round trip in browser b and returns the
-// final response from transaver.
+// final response from crossaver.
 func (s *site) signInWithGoogle(b *http.Client, f *fakeProvider, sub, email, next string) (*http.Response, string) {
 	s.t.Helper()
 	resp, _ := s.get(b, "/login/google?next="+url.QueryEscape(next))

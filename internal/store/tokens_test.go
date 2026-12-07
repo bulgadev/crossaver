@@ -31,7 +31,7 @@ func TestAccessTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(secret, "tsa_") || strings.Join(tok.Scopes, " ") != "saves:read saves:write" {
+	if !strings.HasPrefix(secret, "cxa_") || strings.Join(tok.Scopes, " ") != "saves:read saves:write" {
 		t.Fatalf("token %+v, secret %q", tok, secret)
 	}
 
@@ -42,7 +42,7 @@ func TestAccessTokens(t *testing.T) {
 	if list, _ := s.AccessTokens(ctx, ana.ID); len(list) != 1 || list[0].LastUsedAt == nil {
 		t.Fatalf("ana's tokens: %+v", list)
 	}
-	for _, wrong := range []string{"", secret[:len(secret)-1], strings.TrimPrefix(secret, "tsa_")} {
+	for _, wrong := range []string{"", secret[:len(secret)-1], strings.TrimPrefix(secret, "cxa_")} {
 		if _, err := s.AccessTokenBySecret(ctx, wrong); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%q: %v", wrong, err)
 		}

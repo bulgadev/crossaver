@@ -8,7 +8,7 @@ import (
 )
 
 // Identity is an account at a sign-in provider (Google, GitHub) that signs
-// in to a transaver account.
+// in to a crossaver account.
 type Identity struct {
 	Provider   string
 	Subject    string

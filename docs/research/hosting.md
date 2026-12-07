@@ -1,6 +1,6 @@
-# Running a hosted transaver
+# Running a hosted crossaver
 
-Researched 2026-12-05. The goal is to run transaver as a hosted service,
+Researched 2026-12-05. The goal is to run crossaver as a hosted service,
 so anyone can use it without a server, while the same code stays easy to
 self-host. This page lists what changes, what it costs, and the risks.
 
@@ -86,7 +86,7 @@ API for people and apps:
 
 - **Nintendo** has gone after decryption and circumvention (the Yuzu suit
   in 2024, settled) and game distribution (1fichier in 2025). No case
-  against a save backup or sync tool was found. transaver never touches
+  against a save backup or sync tool was found. crossaver never touches
   keys, ROMs or game files, and should never accept them. Uploads should
   reject anything that looks like a game dump (by size and file type).
 - **Trademarks**: say "works with Nintendo Switch", but don't use
@@ -103,9 +103,9 @@ API for people and apps:
 
 The hosted service is the same binary with settings:
 
-- `TRANSAVER_MODE=single` for self-hosting: first-run owner setup,
+- `CROSSAVER_MODE=single` for self-hosting: first-run owner setup,
   registration closed by default, local disk.
-- `TRANSAVER_MODE=multi` for hosting: open registration, quotas, S3
+- `CROSSAVER_MODE=multi` for hosting: open registration, quotas, S3
   storage, email delivery.
 
 Accounts, scoped blobs, HTTPS and the public API benefit self-hosters

@@ -1,34 +1,34 @@
 # Server
 
-`transaver-server` is one binary: the device API, the web panel, the
+`crossaver-server` is one binary: the device API, the web panel, the
 database and the blob store. It's pure Go (the SQLite driver is
 `modernc.org/sqlite`), so it cross-compiles with no C toolchain.
 
 ## Running it
 
 ```sh
-go build -o transaver-server ./cmd/transaver-server
-./transaver-server -addr :8420 -data /var/lib/transaver
+go build -o crossaver-server ./cmd/crossaver-server
+./crossaver-server -addr :8420 -data /var/lib/crossaver
 ```
 
 | Flag | Environment | Default |
 |---|---|---|
-| `-addr` | `TRANSAVER_ADDR` | `:8420` |
-| `-data` | `TRANSAVER_DATA` | `data` |
-| `-url` | `TRANSAVER_URL` | none. The address people reach the server at, such as `https://saves.example.com`, used in emailed links and for passkeys. Required when email is set up. |
-| | `TRANSAVER_SMTP_URL` | none, so no email. `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`. See below. |
-| | `TRANSAVER_MAIL_FROM` | none. Required with `TRANSAVER_SMTP_URL`, e.g. `transaver <noreply@example.com>`. |
-| | `TRANSAVER_REGISTRATION` | `closed`. `open` lets anyone with an email address make an account, and needs email or a sign-in provider set up. |
-| | `TRANSAVER_GOOGLE_CLIENT_ID`, `TRANSAVER_GOOGLE_CLIENT_SECRET` | none. Both set turns on "Continue with Google". See below. |
-| | `TRANSAVER_GITHUB_CLIENT_ID`, `TRANSAVER_GITHUB_CLIENT_SECRET` | none. Both set turns on "Continue with GitHub". |
-| `-debug` | `TRANSAVER_DEBUG` | off (logs every request when on) |
+| `-addr` | `CROSSAVER_ADDR` | `:8420` |
+| `-data` | `CROSSAVER_DATA` | `data` |
+| `-url` | `CROSSAVER_URL` | none. The address people reach the server at, such as `https://saves.example.com`, used in emailed links and for passkeys. Required when email is set up. |
+| | `CROSSAVER_SMTP_URL` | none, so no email. `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`. See below. |
+| | `CROSSAVER_MAIL_FROM` | none. Required with `CROSSAVER_SMTP_URL`, e.g. `crossaver <noreply@example.com>`. |
+| | `CROSSAVER_REGISTRATION` | `closed`. `open` lets anyone with an email address make an account, and needs email or a sign-in provider set up. |
+| | `CROSSAVER_GOOGLE_CLIENT_ID`, `CROSSAVER_GOOGLE_CLIENT_SECRET` | none. Both set turns on "Continue with Google". See below. |
+| | `CROSSAVER_GITHUB_CLIENT_ID`, `CROSSAVER_GITHUB_CLIENT_SECRET` | none. Both set turns on "Continue with GitHub". |
+| `-debug` | `CROSSAVER_DEBUG` | off (logs every request when on) |
 
 Or with Docker, using the `Dockerfile` at the root of the repository:
 
 ```sh
-docker build -t transaver-server .
-docker run -d --name transaver -p 8420:8420 -v transaver-data:/data transaver-server
-docker logs transaver
+docker build -t crossaver-server .
+docker run -d --name crossaver -p 8420:8420 -v crossaver-data:/data crossaver-server
+docker logs crossaver
 ```
 
 The image runs as the distroless `nonroot` user (uid 65532). A named
@@ -54,20 +54,20 @@ stops working once setup is done.
 After that, people sign in with their email address. The server emails a
 link and a six-digit code (details in [security.md](security.md#accounts-and-signing-in)).
 
-**Without email.** Leave `TRANSAVER_SMTP_URL` unset and the sign-in page
+**Without email.** Leave `CROSSAVER_SMTP_URL` unset and the sign-in page
 explains that links come from the server instead. On the host, run:
 
 ```sh
-transaver-server login-link -data /var/lib/transaver            # the owner
-transaver-server login-link -data /var/lib/transaver ana@example.com
-docker exec transaver /transaver-server login-link              # Docker
+crossaver-server login-link -data /var/lib/crossaver            # the owner
+crossaver-server login-link -data /var/lib/crossaver ana@example.com
+docker exec crossaver /crossaver-server login-link              # Docker
 ```
 
 It prints a link that signs that account in once, within 15 minutes. It
 is also the way back in if you lose access to your email.
 
 **Email.** Any SMTP provider works. With
-`TRANSAVER_SMTP_URL=smtps://user:pass@smtp.example.com`, the server
+`CROSSAVER_SMTP_URL=smtps://user:pass@smtp.example.com`, the server
 connects with TLS. With `smtp://`, it requires STARTTLS, except to
 `localhost`, where a local relay can take mail in plain text. Characters
 like `@` in the user name or password go percent-encoded (`%40`).
@@ -76,21 +76,21 @@ like `@` in the user name or password go percent-encoded (`%40`).
 page (and is offered one right after an email sign-in), then sign in
 with their device's fingerprint, face or screen lock. Browsers only
 allow passkeys on HTTPS pages or on `localhost`, and a passkey belongs to
-one domain, so the server offers them only when `TRANSAVER_URL` is an
+one domain, so the server offers them only when `CROSSAVER_URL` is an
 `https://` address, or `http://localhost:…`. A server reached as
 `http://192.168.1.20:8420` has no passkeys; put it behind a reverse
 proxy with HTTPS (see [security.md](security.md#not-covered-yet)) to get
-them. Changing the domain in `TRANSAVER_URL` later strands existing
+them. Changing the domain in `CROSSAVER_URL` later strands existing
 passkeys: they keep working only at the domain they were made on.
 
 **Google and GitHub.** Each needs an app registered with the provider,
-whose id and secret go in the variables above, and `TRANSAVER_URL` set:
+whose id and secret go in the variables above, and `CROSSAVER_URL` set:
 
 - Google: at console.cloud.google.com, APIs & Services, Credentials,
   create an OAuth client ID of type "Web application". Its authorized
-  redirect URI is `<TRANSAVER_URL>/login/google/callback`.
+  redirect URI is `<CROSSAVER_URL>/login/google/callback`.
 - GitHub: at github.com/settings/developers, create an OAuth app. Its
-  callback URL is `<TRANSAVER_URL>/login/github/callback`.
+  callback URL is `<CROSSAVER_URL>/login/github/callback`.
 
 Someone signing in this way lands in the account with the same email
 address as their Google or GitHub account (a verified one; the providers
@@ -100,7 +100,7 @@ with no account gets a new one.
 
 **Registration.** Closed by default: the owner's account is the only one,
 and anyone else asking for a sign-in email gets a page that looks the
-same but no email. `TRANSAVER_REGISTRATION=open` is for running a public
+same but no email. `CROSSAVER_REGISTRATION=open` is for running a public
 server: any address that receives the email gets a new account.
 
 See [security.md](security.md) before exposing it beyond your home
@@ -110,12 +110,12 @@ network: the server itself doesn't do TLS.
 
 ```
 data/
-  transaver.db          SQLite, WAL mode (plus -wal and -shm files)
+  crossaver.db          SQLite, WAL mode (plus -wal and -shm files)
   blobs/ab/cd/<sha256>  file contents, stored once each
 ```
 
 To back up, stop the server and copy the folder. Or, while it runs, use
-`sqlite3 transaver.db ".backup out.db"` and copy `blobs/`. Blobs are
+`sqlite3 crossaver.db ".backup out.db"` and copy `blobs/`. Blobs are
 never modified after they're written, so copying them while the server
 runs is safe.
 
@@ -185,7 +185,7 @@ The screens follow [design.md](design.md):
   save from the same version, then every version as a graph. Lane 0 is
   the current save's ancestry, and versions that weren't chosen get
   their own lanes. Each version can be used again or downloaded, as
-  transaver's zip or laid out for JKSV, Eden or Cemu. Choosing, using an old version and uploading show an undo bar;
+  crossaver's zip or laid out for JKSV, Eden or Cemu. Choosing, using an old version and uploading show an undo bar;
   Undo is one more restore, so history stays append-only.
 - **Upload a save** (`/games/{id}/upload`): a zip or a folder becomes the
   current save. See [transfer.md](transfer.md). Pinning is in the

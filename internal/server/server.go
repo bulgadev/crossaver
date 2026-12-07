@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/blobstore"
-	"github.com/bulgadev/transaver/internal/mail"
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/blobstore"
+	"github.com/bulgadev/crossaver/internal/mail"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 // Config wires the server's dependencies.
@@ -22,7 +22,7 @@ type Config struct {
 	// use it; it must be set when Mail is.
 	BaseURL string
 	// Mail sends sign-in emails. Nil means the server can't send email,
-	// and people sign in with links from "transaver-server login-link".
+	// and people sign in with links from "crossaver-server login-link".
 	Mail mail.Sender
 	// Registration lets anyone with an email address create an account.
 	// Off, only the owner and accounts that already exist can sign in.

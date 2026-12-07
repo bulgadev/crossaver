@@ -1,6 +1,6 @@
 # Wii U plugin
 
-`console/wiiu` is an Aroma plugin (`transaver.wps`) that syncs the Wii U's
+`console/wiiu` is an Aroma plugin (`crossaver.wps`) that syncs the Wii U's
 saves in the background. It runs the shared
 [console core](console-core.md).
 
@@ -18,17 +18,17 @@ console yet. Back up your saves with SaveMii before trying it.
 
 ```sh
 cd console/wiiu
-docker build -t transaver-wiiu-build .
-docker run --rm -v "$PWD/../..":/src transaver-wiiu-build make
+docker build -t crossaver-wiiu-build .
+docker run --rm -v "$PWD/../..":/src crossaver-wiiu-build make
 ```
 
 The image adds the WUPS, libmocha and libnotifications artifacts to
-wiiu-env's devkitPPC image. The result is `console/wiiu/transaver.wps`.
+wiiu-env's devkitPPC image. The result is `console/wiiu/crossaver.wps`.
 
 ## Setting it up
 
-1. Copy `transaver.wps` to `sd:/wiiu/environments/aroma/plugins/`.
-2. Create `sd:/wiiu/transaver/config.json`:
+1. Copy `crossaver.wps` to `sd:/wiiu/environments/aroma/plugins/`.
+2. Create `sd:/wiiu/crossaver/config.json`:
 
    ```json
    {"server": "http://192.168.1.20:8420"}
@@ -43,7 +43,7 @@ wiiu-env's devkitPPC image. The result is `console/wiiu/transaver.wps`.
 
 After that there's nothing to do. Saves sync each time the Wii U Menu
 starts. Notifications report what was pushed or pulled, plus any conflict
-or error. Everything is logged to `sd:/wiiu/transaver/log.txt`.
+or error. Everything is logged to `sd:/wiiu/crossaver/log.txt`.
 
 To unpair, delete the `token` line from `config.json`.
 
@@ -97,7 +97,7 @@ server's side).
 
 Restores use `FolderStore`'s staged swap (see
 [console-core.md](console-core.md#the-save-store)). The new save is
-written to `user/<id>.transaver-new` and then renamed into place. Two
+written to `user/<id>.crossaver-new` and then renamed into place. Two
 Wii U steps are added, both copied from what SaveMii does after a restore
 (`src/savemng.cpp`, commit `96cbdce`):
 

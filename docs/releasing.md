@@ -21,16 +21,16 @@ deleted on GitHub as well.
 
 | File | What | Built by |
 |---|---|---|
-| `transaver-V-windows-amd64-setup.exe` | Windows installer | `packaging/windows.sh` |
-| `transaver-V-windows-amd64.zip` | the same programs, unpacked | `packaging/windows.sh` |
-| `transaver-V-macos.dmg` | `transaver.app`, Apple silicon and Intel | `packaging/macos.sh` |
-| `transaver-V-macos.tar.gz` | the bare program, for the command line | `packaging/macos.sh` |
-| `transaver_V_amd64.deb`, `_arm64.deb` | Debian and Ubuntu package | `packaging/linux.sh` |
-| `transaver-V-linux-amd64.tar.gz`, `-arm64` | the program, for any distro | `packaging/linux.sh` |
-| `transaver-server-V-linux-amd64.tar.gz`, `-arm64` | the server, without Docker | `packaging/linux.sh` |
-| `transaver.nro` | Switch app | `make -C console/switch` |
-| `transaver.wps` | Wii U plugin | `make wiiu` |
-| `ghcr.io/bulgadev/transaver-server` | server image, amd64 and arm64 | `Dockerfile` |
+| `crossaver-V-windows-amd64-setup.exe` | Windows installer | `packaging/windows.sh` |
+| `crossaver-V-windows-amd64.zip` | the same programs, unpacked | `packaging/windows.sh` |
+| `crossaver-V-macos.dmg` | `crossaver.app`, Apple silicon and Intel | `packaging/macos.sh` |
+| `crossaver-V-macos.tar.gz` | the bare program, for the command line | `packaging/macos.sh` |
+| `crossaver_V_amd64.deb`, `_arm64.deb` | Debian and Ubuntu package | `packaging/linux.sh` |
+| `crossaver-V-linux-amd64.tar.gz`, `-arm64` | the program, for any distro | `packaging/linux.sh` |
+| `crossaver-server-V-linux-amd64.tar.gz`, `-arm64` | the server, without Docker | `packaging/linux.sh` |
+| `crossaver.nro` | Switch app | `make -C console/switch` |
+| `crossaver.wps` | Wii U plugin | `make wiiu` |
+| `ghcr.io/bulgadev/crossaver-server` | server image, amd64 and arm64 | `Dockerfile` |
 
 The image is tagged with the version (`0.1.0`) and its minor
 (`0.1`); `latest` follows the newest release that isn't a pre-release.
@@ -41,23 +41,23 @@ needs at the top.
 
 ## The packages
 
-**Windows.** Two programs from the same code: `transaver.exe`, the
-command line, and `transaver-tray.exe`, built as a GUI program so the
+**Windows.** Two programs from the same code: `crossaver.exe`, the
+command line, and `crossaver-tray.exe`, built as a GUI program so the
 tray (from the Start menu, or at login) opens no console window. Both
 carry the icon, version and a manifest (per-monitor DPI, so the tray menu
 is sharp), made with `windres` from mingw binutils. The installer is NSIS
 (`packaging/windows.nsi`), per user, so there's no administrator prompt:
-it installs to `%LOCALAPPDATA%\Programs\transaver`, adds a Start menu
-entry and an entry under Installed apps, and offers to start transaver.
+it installs to `%LOCALAPPDATA%\Programs\crossaver`, adds a Start menu
+entry and an entry under Installed apps, and offers to start crossaver.
 Uninstalling stops the tray and turns off start at login. It keeps the
-config in `%APPDATA%\transaver`, so a reinstall stays linked; unlink the
+config in `%APPDATA%\crossaver`, so a reinstall stays linked; unlink the
 device in the panel to end it. Windows on Arm runs the amd64 build.
 
-**macOS.** `transaver.app` is a menu-bar app (`LSUIElement`, no Dock
+**macOS.** `crossaver.app` is a menu-bar app (`LSUIElement`, no Dock
 icon). Its program is a universal binary of an arm64 and an amd64 build;
 both need cgo for the menu-bar icon, which is why this one is built on a
 Mac. It needs macOS 13, Go's minimum. The command line is the same
-program: `/Applications/transaver.app/Contents/MacOS/transaver`, or the
+program: `/Applications/crossaver.app/Contents/MacOS/crossaver`, or the
 tarball.
 
 **Linux.** The program is static, so one build works on any distro. The
@@ -68,7 +68,7 @@ and a runtime at build time. No Flatpak either: it would need
 permission for every emulator's folder, which defeats its sandbox.
 
 **Starting it.** With no arguments and no terminal (a double-click, a
-menu entry, the Start menu), `transaver` starts the tray. In a terminal,
+menu entry, the Start menu), `crossaver` starts the tray. In a terminal,
 it prints its usage. The first start opens the page that links the
 computer to a server, and linking turns on start at login
 ([pc-agent.md](pc-agent.md#the-tray)).

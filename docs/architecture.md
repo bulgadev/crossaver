@@ -1,8 +1,7 @@
 # Architecture
 
-How the pieces fit. Each piece has its own page with the details. The
-original proposal, and the decision to write our own server rather than
-build on an existing one, are in [approach-options.md](approach-options.md).
+How the pieces fit. Each piece has its own page with the details, and
+[decisions.md](decisions.md) says why it's built this way.
 
 ## Pieces
 
@@ -26,8 +25,8 @@ build on an existing one, are in [approach-options.md](approach-options.md).
 
 | Piece | Where | Status | Page |
 |---|---|---|---|
-| Server and panel | `cmd/transaver-server`, `internal/server`, `internal/store` | working | [server.md](server.md) |
-| PC agent | `cmd/transaver`, `internal/agent` | working, tested on synthetic installs | [pc-agent.md](pc-agent.md), [emulators.md](emulators.md) |
+| Server and panel | `cmd/crossaver-server`, `internal/server`, `internal/store` | working | [server.md](server.md) |
+| PC agent | `cmd/crossaver`, `internal/agent` | working, tested on synthetic installs | [pc-agent.md](pc-agent.md), [emulators.md](emulators.md) |
 | Console core | `console/core` | working, tested natively against the server | [console-core.md](console-core.md) |
 | Switch app | `console/switch` | builds; awaiting a hardware test | [switch-app.md](switch-app.md) |
 | Wii U plugin | `console/wiiu` | builds; never run on hardware | [wiiu-plugin.md](wiiu-plugin.md) |
@@ -115,7 +114,7 @@ it, then commit in one step that can't be left half done.
 
 | Client | Staging | Commit |
 |---|---|---|
-| PC agent, Wii U | `<folder>.transaver-new`, per area | rename swap through `<folder>.transaver-old`, repaired on next scan if interrupted |
+| PC agent, Wii U | `<folder>.crossaver-new`, per area | rename swap through `<folder>.crossaver-old`, repaired on next scan if interrupted |
 | Switch | writes inside the mounted save filesystem | `fsFsCommit`, which is journaled |
 
 Emulators are only touched while closed. On consoles, a save is only
@@ -124,8 +123,8 @@ touched while its game isn't running.
 ## Repository layout
 
 ```
-cmd/transaver-server/    server
-cmd/transaver/           PC agent
+cmd/crossaver-server/    server
+cmd/crossaver/           PC agent
 internal/protocol/       wire types
 internal/manifest/       canonical manifest and path rules
 internal/syncrule/       the sync rule
@@ -136,7 +135,7 @@ internal/client/         Go client for the API
 internal/savefs/         folder-backed saves with staged replace
 internal/syncer/         the Go sync engine
 internal/agent/          emulator layouts and the agent loop
-console/core/            the C++ sync engine, with native tests and tsv-core
+console/core/            the C++ sync engine, with native tests and cxs-core
 console/switch/          libnx homebrew app
 console/wiiu/            Aroma (WUPS) plugin
 test/coreinterop/        C++ and Go engines against one server

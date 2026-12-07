@@ -14,7 +14,7 @@ func TestNewSMTP(t *testing.T) {
 		{"smtp://u:p@mail.example.com:2525", "mail.example.com:2525", false},
 		{"smtps://u:p%40x@mail.example.com", "mail.example.com:465", true},
 	} {
-		s, err := NewSMTP(tc.url, "transaver <noreply@example.com>")
+		s, err := NewSMTP(tc.url, "crossaver <noreply@example.com>")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.url, err)
 		}
@@ -33,16 +33,16 @@ func TestNewSMTP(t *testing.T) {
 }
 
 func TestMessage(t *testing.T) {
-	s, _ := NewSMTP("smtp://mail.example.com", "transaver <noreply@example.com>")
-	msg, err := s.message("ana@example.com", "Sign in to transaver", "line one\nline two\n")
+	s, _ := NewSMTP("smtp://mail.example.com", "crossaver <noreply@example.com>")
+	msg, err := s.message("ana@example.com", "Sign in to crossaver", "line one\nline two\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := string(msg)
 	for _, want := range []string{
-		"From: \"transaver\" <noreply@example.com>\r\n",
+		"From: \"crossaver\" <noreply@example.com>\r\n",
 		"To: ana@example.com\r\n",
-		"Subject: Sign in to transaver\r\n",
+		"Subject: Sign in to crossaver\r\n",
 		"@example.com>\r\n",
 		"\r\n\r\nline one\r\nline two\r\n",
 	} {

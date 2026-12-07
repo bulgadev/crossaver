@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/blobstore"
-	"github.com/bulgadev/transaver/internal/manifest"
-	"github.com/bulgadev/transaver/internal/store"
-	"github.com/bulgadev/transaver/internal/transfer"
+	"github.com/bulgadev/crossaver/internal/blobstore"
+	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/transfer"
 )
 
 // Public serves the public API under /api/public/v1: games, versions,
@@ -100,7 +100,7 @@ type apiError struct {
 
 func (p *Public) fail(w http.ResponseWriter, r *http.Request, status int, e apiError) {
 	if status == http.StatusUnauthorized {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="transaver"`)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="crossaver"`)
 	}
 	writeJSON(w, status, e)
 }
@@ -191,7 +191,7 @@ type apiProfile struct {
 
 func (p *Public) gameJSON(ctx context.Context, accountID int64, l store.Line) (apiGame, error) {
 	g := apiGame{ID: l.ID, Game: l.GameID, Title: l.DisplayTitle(), Player: l.PlayerName,
-		Snapshots: l.Snapshots, NeedsChoice: l.OpenConflicts > 0, Formats: []apiFormat{{"", "transaver"}}}
+		Snapshots: l.Snapshots, NeedsChoice: l.OpenConflicts > 0, Formats: []apiFormat{{"", "crossaver"}}}
 	if l.Head != nil {
 		g.Current = &l.Head.ID
 	}

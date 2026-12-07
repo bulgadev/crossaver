@@ -13,13 +13,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/bulgadev/transaver/internal/blobstore"
-	"github.com/bulgadev/transaver/internal/client"
-	"github.com/bulgadev/transaver/internal/protocol"
-	"github.com/bulgadev/transaver/internal/savefs"
-	"github.com/bulgadev/transaver/internal/server"
-	"github.com/bulgadev/transaver/internal/store"
-	"github.com/bulgadev/transaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/blobstore"
+	"github.com/bulgadev/crossaver/internal/client"
+	"github.com/bulgadev/crossaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/server"
+	"github.com/bulgadev/crossaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 const game = "switch:0100F2C0115B6000"

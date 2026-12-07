@@ -1,6 +1,6 @@
-// transaver for Nintendo Switch.
+// crossaver for Nintendo Switch.
 //
-// Pairs with a transaver server, then syncs every native save whose user is
+// Pairs with a crossaver server, then syncs every native save whose user is
 // bound to a player on the server. One press of A syncs everything; see
 // docs/switch-app.md for what happens and why.
 #include <switch.h>
@@ -14,10 +14,10 @@
 
 #include "config.hpp"
 #include "nx_save.hpp"
-#include "transaver/client.hpp"
-#include "transaver/engine.hpp"
-#include "transaver/file_log.hpp"
-#include "transaver/http.hpp"
+#include "crossaver/client.hpp"
+#include "crossaver/engine.hpp"
+#include "crossaver/file_log.hpp"
+#include "crossaver/http.hpp"
 #include "ui.hpp"
 
 namespace {
@@ -51,9 +51,9 @@ std::string device_name() {
     return name;
 }
 
-Row describe(const transaver::Outcome& out) {
+Row describe(const crossaver::Outcome& out) {
     namespace c = ui::color;
-    namespace a = transaver::action;
+    namespace a = crossaver::action;
     if (out.action == a::kPush) return {"pushed", c::kGreen, "", "", "uploaded " + std::to_string(out.uploaded) + " file(s)"};
     if (out.action == a::kPull) return {"pulled", c::kCyan, "", "", "now holds the server's latest"};
     if (out.action == a::kNone) return {"in sync", c::kDim, "", "", ""};
@@ -149,9 +149,9 @@ private:
             ui::clear();
             ui::header(std::string("v") + kVersion);
             ui::at(5, 3);
-            std::printf("%sPair this Switch with your transaver server.%s", ui::color::kBold, ui::color::kReset);
+            std::printf("%sPair this Switch with your crossaver server.%s", ui::color::kBold, ui::color::kReset);
             const char* steps[] = {
-                "1. Run transaver-server on a computer on this network.",
+                "1. Run crossaver-server on a computer on this network.",
                 "2. Press A and type its address, for example http://192.168.1.20:8420",
                 "3. Approve the code this screen shows, in the server's web panel.",
             };
@@ -167,20 +167,20 @@ private:
             if (!(k & HidNpadButton_A)) continue;
 
             std::string url = config_.server.empty() ? "http://" : config_.server;
-            if (!ui::keyboard("transaver server address", url, &url)) continue;
+            if (!ui::keyboard("crossaver server address", url, &url)) continue;
             while (!url.empty() && url.back() == '/') url.pop_back();
             if (pair(url)) return true;
         }
     }
 
     bool pair(const std::string& server) {
-        auto url = transaver::parse_url(server);
+        auto url = crossaver::parse_url(server);
         if (!url.ok()) {
             message("That address doesn't work", url.error().message, ui::color::kRed);
             return false;
         }
-        transaver::SocketTransport transport(*url, 10, tls_options());
-        transaver::Client client(transport, "");
+        crossaver::SocketTransport transport(*url, 10, tls_options());
+        crossaver::Client client(transport, "");
         auto info = client.info();
         if (!info.ok()) {
             message("Can't reach the server",
@@ -202,7 +202,7 @@ private:
             ui::header(server);
             ui::at(8, 3);
             if (start->link_url.empty()) {
-                std::printf("Open the transaver panel in a browser and approve this code:");
+                std::printf("Open the crossaver panel in a browser and approve this code:");
             } else {
                 std::printf("On your phone or computer, open %s%s%s", ui::color::kBold, start->link_page().c_str(),
                             ui::color::kReset);
@@ -273,19 +273,19 @@ private:
             summary_ = users.error().message;
             return;
         }
-        std::vector<transaver::Profile> report;
+        std::vector<crossaver::Profile> report;
         for (const auto& u : *users) {
             users_.push_back(UserState{u, false, ""});
-            report.push_back(transaver::Profile{u.id, "Switch · " + u.nickname});
+            report.push_back(crossaver::Profile{u.id, "Switch · " + u.nickname});
         }
-        auto url = transaver::parse_url(config_.server);
+        auto url = crossaver::parse_url(config_.server);
         if (!url.ok()) return;
-        transaver::SocketTransport transport(*url, 10, tls_options());
-        transaver::Client client(transport, config_.token);
+        crossaver::SocketTransport transport(*url, 10, tls_options());
+        crossaver::Client client(transport, config_.token);
         auto states = client.profiles(report);
         if (!states.ok()) {
             server_error_ = states.error().message;
-            if (states.error().code == transaver::errcode::kUnauthorized)
+            if (states.error().code == crossaver::errcode::kUnauthorized)
                 server_error_ = "This Switch was removed from the server. Press X and pair again.";
             return;
         }
@@ -315,11 +315,11 @@ private:
         refresh_users();
         if (!server_error_.empty()) return;
 
-        auto url = transaver::parse_url(config_.server);
+        auto url = crossaver::parse_url(config_.server);
         if (!url.ok()) return;
-        transaver::SocketTransport transport(*url, 30, tls_options());
-        transaver::Client client(transport, config_.token);
-        transaver::Engine engine(client, log_);
+        crossaver::SocketTransport transport(*url, 30, tls_options());
+        crossaver::Client client(transport, config_.token);
+        crossaver::Engine engine(client, log_);
 
         progress("Reading saves...");
         auto games = nx::list_games();
@@ -345,13 +345,13 @@ private:
 
                 progress("Syncing " + g.title + " for " + us.user.nickname + "...");
                 nx::SaveStore save(g.app_id, us.user.uid, has_account, g.has_device_save);
-                auto out = engine.sync(transaver::Target{g.id, g.title, us.user.id, g.version, &save});
+                auto out = engine.sync(crossaver::Target{g.id, g.title, us.user.id, g.version, &save});
                 seen.insert(g.id + "/" + us.user.id);
                 Row row;
                 if (out.ok()) {
                     row = describe(*out);
                     counts[row.status]++;
-                    if (out->action != transaver::action::kNone)
+                    if (out->action != crossaver::action::kNone)
                         log_.info(g.id + " " + us.user.id + ": " + out->action);
                 } else {
                     row = Row{"error", ui::color::kRed, "", "", out.error().message};
@@ -469,7 +469,7 @@ private:
 
     PadState* pad_;
     Config config_;
-    transaver::FileLog log_{std::string(kConfigDir) + "/switch.log"};
+    crossaver::FileLog log_{std::string(kConfigDir) + "/switch.log"};
     std::vector<UserState> users_;
     std::vector<Row> rows_;
     std::string summary_;

@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/client"
-	"github.com/bulgadev/transaver/internal/protocol"
-	"github.com/bulgadev/transaver/internal/savefs"
-	"github.com/bulgadev/transaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/client"
+	"github.com/bulgadev/crossaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 // Agent syncs every save of every configured emulator.
@@ -307,7 +307,7 @@ func (a *Agent) logPass(st Status, wasRunning map[string]bool) {
 // NewClient builds a client from the config.
 func NewClient(c *Config) (*client.Client, error) {
 	if c.Server == "" || c.Token == "" {
-		return nil, errors.New("not paired yet; run: transaver pair <server-url>")
+		return nil, errors.New("not paired yet; run: crossaver pair <server-url>")
 	}
 	return client.New(c.Server, c.Token), nil
 }

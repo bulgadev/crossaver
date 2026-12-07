@@ -8,10 +8,10 @@
 #include <string>
 #include <vector>
 
-#include "transaver/manifest.hpp"
-#include "transaver/result.hpp"
+#include "crossaver/manifest.hpp"
+#include "crossaver/result.hpp"
 
-namespace transaver {
+namespace crossaver {
 
 class Reader {
 public:
@@ -65,4 +65,4 @@ public:
     void warn(const std::string&) override {}
 };
 
-}  // namespace transaver
+}  // namespace crossaver

@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 // Every way a version can be made has words in the panel, so no version

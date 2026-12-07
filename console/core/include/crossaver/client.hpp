@@ -6,11 +6,11 @@
 #include <string>
 #include <vector>
 
-#include "transaver/http.hpp"
-#include "transaver/manifest.hpp"
-#include "transaver/result.hpp"
+#include "crossaver/http.hpp"
+#include "crossaver/manifest.hpp"
+#include "crossaver/result.hpp"
 
-namespace transaver {
+namespace crossaver {
 
 inline constexpr int kProtocolVersion = 1;
 
@@ -127,4 +127,4 @@ private:
     std::string token_;
 };
 
-}  // namespace transaver
+}  // namespace crossaver

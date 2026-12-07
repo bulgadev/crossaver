@@ -1,6 +1,6 @@
-#include "transaver/client.hpp"
+#include "crossaver/client.hpp"
 
-namespace transaver {
+namespace crossaver {
 namespace {
 
 json::Value str(const std::string& s) { return json::Value::string(s); }
@@ -36,8 +36,8 @@ HttpRequest Client::request(const std::string& method, const std::string& path) 
     HttpRequest r;
     r.method = method;
     r.path = path;
-    r.headers.emplace_back("X-Transaver-Protocol", std::to_string(kProtocolVersion));
-    r.headers.emplace_back("User-Agent", "transaver-console");
+    r.headers.emplace_back("X-Crossaver-Protocol", std::to_string(kProtocolVersion));
+    r.headers.emplace_back("User-Agent", "crossaver-console");
     if (!token_.empty()) r.headers.emplace_back("Authorization", "Bearer " + token_);
     return r;
 }
@@ -211,4 +211,4 @@ Status Client::get_blob(const std::string& hash, Writer& sink) {
     return ok();
 }
 
-}  // namespace transaver
+}  // namespace crossaver

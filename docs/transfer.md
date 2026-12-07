@@ -1,6 +1,6 @@
 # Moving saves in and out of the panel
 
-For saves that don't come from a device with transaver on it: a JKSV or
+For saves that don't come from a device with crossaver on it: a JKSV or
 Checkpoint backup, an emulator on a machine without the agent, or a
 friend's save. The code is in `internal/transfer`, with the handlers in
 `internal/server/upload.go` and the panel's `download`.
@@ -29,9 +29,9 @@ game's current save, and devices get it on their next sync.
 A panel upload doesn't go through the sync rule. The person is looking
 at the game's current save when they choose to replace it, which makes
 it the same kind of decision as "Use this version". The public API's
-upload will be different: a script can't see the page, so it will send
-the version it started from and get a conflict if that isn't current
-(see [proposal-hosted.md](proposal-hosted.md#public-api)).
+upload is different: a program can't see the page, so it sends the
+version it started from, and the upload is refused if that isn't
+current anymore (see [public-api.md](public-api.md#uploading)).
 
 An open conflict stays open after an upload. "Keep the current save"
 then keeps the upload.
@@ -44,12 +44,12 @@ follows [emulators.md](emulators.md); this only reads paths.
 | Layout | Recognised by | Mapping |
 |---|---|---|
 | Eden, yuzu | `…/save/0000000000000000/<user>/<title>/` or `…/account/<user>/<title>/0/` and `…/device/<title>/0/` | user folders to `account/`, the zero user and `device/` to `device/`. When an area is in both layouts, the newer one wins, as in Eden. |
-| transaver | `account/` and `device/` at the top, under any wrapping folders | as is |
+| crossaver | `account/` and `device/` at the top, under any wrapping folders | as is |
 | Cemu | `…/<low>/user/<persistent id>/` and `…/user/common/` | the user to `account/`, `common` to `device/`; `meta/` is left out |
 | Ryujinx | a save id folder, or its contents, with `0/` and `1/` holding the same file names | `0/` (the committed copy) to `account/`; `1/` is left out |
 | A save folder | anything else: JKSV, Checkpoint, SaveMii, files picked by hand | everything to `account/` |
 
-Eden goes before transaver because Eden's newer folders are also called
+Eden goes before crossaver because Eden's newer folders are also called
 `account/` and `device/`; its paths are the more specific.
 
 **Wrapping folders.** Zips and folder uploads usually add a folder or

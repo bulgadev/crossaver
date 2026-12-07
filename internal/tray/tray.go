@@ -11,8 +11,8 @@ import (
 
 	"fyne.io/systray"
 
-	"github.com/bulgadev/transaver/internal/agent"
-	"github.com/bulgadev/transaver/internal/autostart"
+	"github.com/bulgadev/crossaver/internal/agent"
+	"github.com/bulgadev/crossaver/internal/autostart"
 )
 
 // Options is what the tray needs.
@@ -55,7 +55,7 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 	default:
 		systray.SetIcon(iconPNG)
 	}
-	systray.SetTooltip("transaver")
+	systray.SetTooltip("crossaver")
 
 	status := systray.AddMenuItem("Starting…", "")
 	status.Disable()
@@ -67,7 +67,7 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 	systray.AddSeparator()
 	login, _ := autostart.Enabled()
 	atLogin := systray.AddMenuItemCheckbox("Start at login", "", login)
-	quit := systray.AddMenuItem("Quit transaver", "")
+	quit := systray.AddMenuItem("Quit crossaver", "")
 
 	var mu sync.Mutex
 	var last agent.Status
@@ -77,7 +77,7 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 		s := summarize(last, time.Now())
 		mu.Unlock()
 		status.SetTitle(s.Text)
-		systray.SetTooltip("transaver: " + s.Text)
+		systray.SetTooltip("crossaver: " + s.Text)
 		if s.OpenPanel {
 			status.Enable()
 		} else {
@@ -127,7 +127,7 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 		start(o.Agent)
 	} else {
 		status.SetTitle("Not linked to a server")
-		systray.SetTooltip("transaver: not linked to a server")
+		systray.SetTooltip("crossaver: not linked to a server")
 		syncNow.Hide()
 		pause.Hide()
 		panel.Hide()

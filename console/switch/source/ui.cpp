@@ -32,7 +32,7 @@ void text(const std::string& s, int width, bool pad) {
 
 void header(const std::string& right) {
     at(1, 2);
-    std::printf("%stransaver%s", color::kBold, color::kReset);
+    std::printf("%scrossaver%s", color::kBold, color::kReset);
     std::string r = fit(right, kCols - 14);
     at(1, kCols - int(r.size()));
     std::printf("%s%s%s", color::kDim, r.c_str(), color::kReset);

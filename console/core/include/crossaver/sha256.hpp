@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <string>
 
-namespace transaver {
+namespace crossaver {
 
 class Sha256 {
 public:
@@ -29,4 +29,4 @@ private:
 
 std::string to_hex(const uint8_t* data, size_t len);
 
-}  // namespace transaver
+}  // namespace crossaver

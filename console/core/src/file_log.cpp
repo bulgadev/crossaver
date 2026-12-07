@@ -1,12 +1,12 @@
-#include "transaver/file_log.hpp"
+#include "crossaver/file_log.hpp"
 
 #include <sys/stat.h>
 
 #include <ctime>
 
-#include "transaver/folder_store.hpp"
+#include "crossaver/folder_store.hpp"
 
-namespace transaver {
+namespace crossaver {
 
 FileLog::FileLog(const std::string& path) {
     size_t slash = path.find_last_of('/');
@@ -29,4 +29,4 @@ void FileLog::line(const char* level, const std::string& msg) {
     std::fflush(f_);
 }
 
-}  // namespace transaver
+}  // namespace crossaver

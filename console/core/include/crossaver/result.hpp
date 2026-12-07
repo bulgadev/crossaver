@@ -6,7 +6,7 @@
 #include <utility>
 #include <variant>
 
-namespace transaver {
+namespace crossaver {
 
 struct Error {
     std::string message;
@@ -46,11 +46,11 @@ inline Error fail(std::string message) {
     return e;
 }
 
-}  // namespace transaver
+}  // namespace crossaver
 
 // Propagate an error from an expression returning Result or Status.
-#define TSV_TRY(expr)                              \
+#define CXS_TRY(expr)                              \
     do {                                           \
-        auto tsv_try_ = (expr);                    \
-        if (!tsv_try_.ok()) return tsv_try_.error(); \
+        auto cxs_try_ = (expr);                    \
+        if (!cxs_try_.ok()) return cxs_try_.error(); \
     } while (0)

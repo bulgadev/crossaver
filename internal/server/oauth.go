@@ -34,7 +34,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/store"
 )
 
 // OAuthProvider is a sign-in provider configured with this server's
@@ -54,7 +54,7 @@ type OAuthProvider struct {
 
 // Google returns the Google provider. Create the client at
 // console.cloud.google.com under APIs & Services, Credentials, as a "Web
-// application", with <TRANSAVER_URL>/login/google/callback as its
+// application", with <CROSSAVER_URL>/login/google/callback as its
 // redirect URI.
 func Google(clientID, clientSecret string) *OAuthProvider {
 	return &OAuthProvider{
@@ -87,7 +87,7 @@ func googleUser(userinfoURL string) func(context.Context, *http.Client, string) 
 }
 
 // GitHub returns the GitHub provider. Create an OAuth app at
-// github.com/settings/developers with <TRANSAVER_URL>/login/github/callback
+// github.com/settings/developers with <CROSSAVER_URL>/login/github/callback
 // as its callback URL.
 func GitHub(clientID, clientSecret string) *OAuthProvider {
 	return &OAuthProvider{
@@ -149,7 +149,7 @@ func getJSON(ctx context.Context, c *http.Client, url, token string, out any) er
 // oauthCookie carries the state and PKCE verifier from step 1 to step 2.
 // It's scoped to /login, lives ten minutes, and SameSite=Lax still sends
 // it on the provider's redirect back, which is a top-level GET.
-const oauthCookie = "transaver_oauth"
+const oauthCookie = "crossaver_oauth"
 
 // oauthClient talks to providers. The timeout keeps a slow provider from
 // holding a sign-in request open.

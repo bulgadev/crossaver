@@ -3,10 +3,10 @@
 // Mozilla's certificate authorities, as curl publishes them
 // (https://curl.se/docs/caextract.html): 113 certificates, Mozilla data
 // as of Thu Dec  3 04:12:02 2026 GMT. Licensed under the MPL 2.0.
-#ifdef TSV_TLS
+#ifdef CXS_TLS
 #include <cstddef>
 
-namespace transaver {
+namespace crossaver {
 
 extern const char kCaBundle[];
 extern const size_t kCaBundleSize;
@@ -2400,5 +2400,5 @@ rlW035izIEU4sYwQoC1Nx0Svy+mMTRai50LqFQ+A1/Hq6xHHDNx7CI83d23Erw==
 )PEM";
 const size_t kCaBundleSize = sizeof kCaBundle;
 
-}  // namespace transaver
+}  // namespace crossaver
 #endif

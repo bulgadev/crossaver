@@ -21,7 +21,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bulgadev/transaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/manifest"
 )
 
 // File is one uploaded file, at the path it had in the upload.
@@ -33,7 +33,7 @@ type File struct {
 
 // Result is what Detect found.
 type Result struct {
-	Kind     string // the layout: "yuzu", "transaver", "cemu", "ryujinx" or "plain"
+	Kind     string // the layout: "yuzu", "crossaver", "cemu", "ryujinx" or "plain"
 	Layout   string // the same for people: "an Eden or yuzu folder"
 	Manifest manifest.Manifest
 	Skipped  []string // files left out on purpose (an emulator's own metadata, a working copy)
@@ -61,10 +61,10 @@ type layout struct {
 }
 
 // Eden's newer folders are called account/ and device/ too, so it goes
-// before transaver's own zip; its paths are the more specific.
+// before crossaver's own zip; its paths are the more specific.
 var layouts = []layout{
 	{"yuzu", "an Eden or yuzu folder", yuzu},
-	{"transaver", "a zip downloaded from transaver", transaverZip},
+	{"crossaver", "a zip downloaded from crossaver", crossaverZip},
 	{"cemu", "a Cemu folder", cemu},
 	{"ryujinx", "a Ryujinx folder", ryujinx},
 }
@@ -219,8 +219,8 @@ func entry(area string, f File, rel string) manifest.Entry {
 	return manifest.Entry{Path: area + "/" + rel, Size: f.Size, SHA256: f.SHA256}
 }
 
-// transaverZip is the panel's own Download: account/ and device/ at the top.
-func transaverZip(_ string, files []File) ([]manifest.Entry, []string, bool, error) {
+// crossaverZip is the panel's own Download: account/ and device/ at the top.
+func crossaverZip(_ string, files []File) ([]manifest.Entry, []string, bool, error) {
 next:
 	for _, level := range levels(files) {
 		out := make([]manifest.Entry, 0, len(level))

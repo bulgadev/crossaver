@@ -1,7 +1,7 @@
 // Package coreinterop checks that the C++ console engine and the Go engine
 // agree: they sync the same save through a real server and must end up
-// with identical bytes. It drives the tsv-core binary, so it only runs when
-// TSV_CORE_BIN points at one (ctest in console/core sets it).
+// with identical bytes. It drives the cxs-core binary, so it only runs when
+// CXS_CORE_BIN points at one (ctest in console/core sets it).
 package coreinterop
 
 import (
@@ -17,13 +17,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bulgadev/transaver/internal/blobstore"
-	"github.com/bulgadev/transaver/internal/client"
-	"github.com/bulgadev/transaver/internal/protocol"
-	"github.com/bulgadev/transaver/internal/savefs"
-	"github.com/bulgadev/transaver/internal/server"
-	"github.com/bulgadev/transaver/internal/store"
-	"github.com/bulgadev/transaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/blobstore"
+	"github.com/bulgadev/crossaver/internal/client"
+	"github.com/bulgadev/crossaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/server"
+	"github.com/bulgadev/crossaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 const (
@@ -42,9 +42,9 @@ type env struct {
 }
 
 func setup(t *testing.T) *env {
-	bin := os.Getenv("TSV_CORE_BIN")
+	bin := os.Getenv("CXS_CORE_BIN")
 	if bin == "" {
-		t.Skip("TSV_CORE_BIN not set; build console/core and run ctest")
+		t.Skip("CXS_CORE_BIN not set; build console/core and run ctest")
 	}
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "db"))
@@ -96,14 +96,14 @@ func (e *env) cpp(token, acct, dev string) string {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		e.t.Fatalf("tsv-core: %v\n%s", err, stderr.String())
+		e.t.Fatalf("cxs-core: %v\n%s", err, stderr.String())
 	}
 	for _, f := range strings.Fields(string(out)) {
 		if a, ok := strings.CutPrefix(f, "action="); ok {
 			return a
 		}
 	}
-	e.t.Fatalf("tsv-core printed %q", out)
+	e.t.Fatalf("cxs-core printed %q", out)
 	return ""
 }
 

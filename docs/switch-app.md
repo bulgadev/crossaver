@@ -1,6 +1,6 @@
 # Switch app
 
-`console/switch` is a homebrew app (`transaver.nro`) that syncs the
+`console/switch` is a homebrew app (`crossaver.nro`) that syncs the
 Switch's own saves with the server. It runs the shared
 [console core](console-core.md). Everything Switch-specific is in four
 files:
@@ -18,7 +18,7 @@ files:
 docker run --rm -v "$PWD":/src -w /src/console/switch devkitpro/devkita64 make
 ```
 
-That produces `console/switch/transaver.nro`. Copy it to `/switch/` on the
+That produces `console/switch/crossaver.nro`. Copy it to `/switch/` on the
 SD card.
 
 ## Using it
@@ -47,16 +47,16 @@ suspended in the background.
 | `conflict` | Both sides changed. Both are kept; pick one in the panel. |
 | `waiting` | A conflict is still open in the panel. The save is left alone. |
 | `no save` | The player has this game on the server, and it's installed here, but this Switch has no save for it yet. See [Bringing a save to a new console](#bringing-a-save-to-a-new-console). |
-| `error` | Details are in the row and in `sdmc:/config/transaver/switch.log`. |
+| `error` | Details are in the row and in `sdmc:/config/crossaver/switch.log`. |
 
-Settings are in `sdmc:/config/transaver/switch.json`. X forgets the
+Settings are in `sdmc:/config/crossaver/switch.json`. X forgets the
 server, keeping the address for next time.
 
 ## How a save is read and written
 
 Saves are opened with `fsOpenSaveDataFileSystem`, using the game's
 application id, the user, and the save type (account or device). The
-saves are mounted as `tsva:/` and `tsvd:/` through fsdev, so the core's
+saves are mounted as `cxsa:/` and `cxsd:/` through fsdev, so the core's
 ordinary POSIX file code reads and writes them.
 
 A save is a journaled filesystem, and that's what makes a restore safe:
@@ -108,7 +108,7 @@ valid; the error says so.
 
 For a server with its own authority (Caddy's internal one, or a
 homelab CA), put that authority's certificate, in PEM, at
-`sdmc:/config/transaver/ca.pem`. It's trusted alongside the built-in
+`sdmc:/config/crossaver/ca.pem`. It's trusted alongside the built-in
 set.
 
 ## Not verified on hardware yet
@@ -151,4 +151,4 @@ game you don't mind risking:
    real name), and sync. Then set the Switch's clock a year ahead and
    check that the error names the clock.
 
-Report anything odd with the log file, `sdmc:/config/transaver/switch.log`.
+Report anything odd with the log file, `sdmc:/config/crossaver/switch.log`.

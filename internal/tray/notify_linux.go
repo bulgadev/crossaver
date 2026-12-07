@@ -11,5 +11,5 @@ func notify(n notice) error {
 	}
 	obj := conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
 	return obj.Call("org.freedesktop.Notifications.Notify", 0,
-		"transaver", uint32(0), "", n.Title, n.Body, []string{}, map[string]dbus.Variant{}, int32(-1)).Err
+		"crossaver", uint32(0), "", n.Title, n.Body, []string{}, map[string]dbus.Variant{}, int32(-1)).Err
 }

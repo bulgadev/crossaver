@@ -1,6 +1,6 @@
 # Security
 
-transaver runs on a home server for one household, or as a shared
+crossaver runs on a home server for one household, or as a shared
 service with many accounts. This page says what it protects, how, and
 what it doesn't protect yet.
 
@@ -25,8 +25,8 @@ what it doesn't protect yet.
 | Sign-in code (6 digits) | the same email | SHA-256 salted with the browser secret |
 | Setup code | the server's log, until setup is done | SHA-256 |
 | Passkey | a person's device or password manager holds the private key | the public key only |
-| Device token (`tsv_...`) | one paired device | SHA-256 |
-| Access token (`tsa_...`) | a person's own program, for the public API | SHA-256 |
+| Device token (`cxd_...`) | one paired device | SHA-256 |
+| Access token (`cxa_...`) | a person's own program, for the public API | SHA-256 |
 | Poll secret | a device in the middle of pairing | SHA-256 |
 
 The secrets are 32 random bytes from the OS's cryptographic random
@@ -73,16 +73,16 @@ email with a link and a six-digit code, both good once, for 15 minutes:
 - With registration closed, an address without an account gets the same
   page as one with an account, and no email. The form doesn't tell
   anyone who has an account.
-- Emailed links use the configured `TRANSAVER_URL`, never the request's
+- Emailed links use the configured `CROSSAVER_URL`, never the request's
   `Host` header, which an attacker could set to their own site.
 
 **Passkeys.** A passkey is a key pair made by the person's device; the
 server keeps only the public key, so a leaked database can't sign
 anyone in. The WebAuthn checks are done by
 [go-webauthn](https://github.com/go-webauthn/webauthn), a widely used
-library, rather than code of our own. What transaver adds:
+library, rather than code of our own. What crossaver adds:
 
-- Passkeys are tied to the domain in `TRANSAVER_URL`, and the browser
+- Passkeys are tied to the domain in `CROSSAVER_URL`, and the browser
   writes the page's origin into what the passkey signs. So a phishing
   site that relays our challenge gets an answer the server rejects.
 - Every passkey must verify the user (fingerprint, face, PIN), since it
@@ -115,11 +115,11 @@ PKCE, written out in `internal/server/oauth.go`:
   with the access token, not from anything the browser hands over. So
   there's no ID token signature to get wrong.
 - Only an address the provider has verified counts. The first sign-in
-  links the provider account to the transaver account with that address
+  links the provider account to the crossaver account with that address
   (the same proof an emailed link asks for); later ones go by the
   provider's user id.
 
-`transaver-server login-link` prints a sign-in link on the host, for
+`crossaver-server login-link` prints a sign-in link on the host, for
 servers without email and for owners locked out of theirs. Anyone who
 can run commands on the host already controls the data.
 

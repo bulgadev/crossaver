@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bulgadev/transaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/manifest"
 )
 
 const (
@@ -54,10 +54,10 @@ func TestDetect(t *testing.T) {
 		skipped []string
 	}{
 		{
-			name:   "transaver download, unzipped into a folder",
+			name:   "crossaver download, unzipped into a folder",
 			game:   zelda,
 			files:  files("zelda-v12/account/progress.sav", "zelda-v12/device/system.sav", ".DS_Store"),
-			layout: "a zip downloaded from transaver",
+			layout: "a zip downloaded from crossaver",
 			want:   "account/progress.sav device/system.sav",
 		},
 		{

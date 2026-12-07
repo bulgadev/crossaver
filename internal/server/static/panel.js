@@ -7,7 +7,7 @@
   "use strict";
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (!tz) return;
-  const cookie = "transaver_tz=" + encodeURIComponent(tz);
+  const cookie = "crossaver_tz=" + encodeURIComponent(tz);
   if (!document.cookie.split("; ").includes(cookie)) {
     document.cookie = cookie + "; path=/; max-age=31536000; samesite=lax";
   }

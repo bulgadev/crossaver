@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/syncrule"
+	"github.com/bulgadev/crossaver/internal/syncrule"
 )
 
 // Nothing of one account is reachable through another's ids.
@@ -300,7 +300,7 @@ func TestMigrateFromVersion1(t *testing.T) {
 		schemaV1,
 		"PRAGMA user_version = 1",
 		"INSERT INTO players (id, name, created_at) VALUES (1, 'me', 1)",
-		fmt.Sprintf("INSERT INTO devices (id, name, kind, token_hash, created_at) VALUES (1, 'Switch', 'switch', '%s', 1)", hashSecret("tsv_old")),
+		fmt.Sprintf("INSERT INTO devices (id, name, kind, token_hash, created_at) VALUES (1, 'Switch', 'switch', '%s', 1)", hashSecret("cxd_old")),
 		"INSERT INTO profiles (id, device_id, local_id, label, player_id, first_seen_at) VALUES (1, 1, 'u', 'U', 1, 1)",
 		"INSERT INTO games (id, title) VALUES ('" + game + "', 'Pikmin 4')",
 		"INSERT INTO lines (id, player_id, game_id) VALUES (1, 1, '" + game + "')",
@@ -331,7 +331,7 @@ func TestMigrateFromVersion1(t *testing.T) {
 	if players, _ := s.Players(ctx, 1); len(players) != 1 || players[0].Name != "me" {
 		t.Fatalf("the upgraded account's players: %+v", players)
 	}
-	dev, err := s.DeviceByToken(ctx, "tsv_old")
+	dev, err := s.DeviceByToken(ctx, "cxd_old")
 	if err != nil || dev.AccountID != 1 {
 		t.Fatalf("old device token: %+v, %v", dev, err)
 	}

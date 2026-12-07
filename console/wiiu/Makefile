@@ -1,9 +1,9 @@
-# transaver Aroma plugin for the Wii U.
+# crossaver Aroma plugin for the Wii U.
 #
-#   docker build -t transaver-wiiu-build .
-#   docker run --rm -v "$PWD/../..":/src transaver-wiiu-build make
+#   docker build -t crossaver-wiiu-build .
+#   docker run --rm -v "$PWD/../..":/src crossaver-wiiu-build make
 #
-# Builds transaver.wps from source/ and the shared engine in ../core.
+# Builds crossaver.wps from source/ and the shared engine in ../core.
 # Based on the wiiu-env plugin template.
 
 .SUFFIXES:
@@ -18,7 +18,7 @@ include $(DEVKITPRO)/wups/share/wups_rules
 WUT_ROOT  := $(DEVKITPRO)/wut
 WUMS_ROOT := $(DEVKITPRO)/wums
 
-TARGET   := transaver
+TARGET   := crossaver
 BUILD    := build
 SOURCES  := source ../core/src
 INCLUDES := source ../core/include

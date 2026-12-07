@@ -5,10 +5,10 @@
 
 #include <string>
 
-#include "transaver/client.hpp"
-#include "transaver/platform.hpp"
+#include "crossaver/client.hpp"
+#include "crossaver/platform.hpp"
 
-namespace transaver {
+namespace crossaver {
 
 struct Target {
     std::string game;     // "switch:0100F2C0115B6000"
@@ -40,4 +40,4 @@ private:
     Log& log_;
 };
 
-}  // namespace transaver
+}  // namespace crossaver

@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/client"
-	"github.com/bulgadev/transaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/client"
+	"github.com/bulgadev/crossaver/internal/protocol"
 )
 
 // Page serves the form until the computer is linked or ctx ends.
@@ -111,7 +111,7 @@ func (p *Page) submit(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if _, err := client.New(server, "").Info(ctx); err != nil {
-		render(w, view{Server: r.FormValue("server"), Problem: "That address doesn't answer as a transaver server. Check it, and that this computer can reach it."})
+		render(w, view{Server: r.FormValue("server"), Problem: "That address doesn't answer as a crossaver server. Check it, and that this computer can reach it."})
 		return
 	}
 	start, err := client.StartPair(ctx, server, p.Name, "agent")
@@ -163,7 +163,7 @@ func (p *Page) wait(server string, start protocol.PairResponse) {
 func normalize(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return "", errors.New("Type the address of your transaver server.")
+		return "", errors.New("Type the address of your crossaver server.")
 	}
 	if !strings.Contains(s, "://") {
 		s = "https://" + s
@@ -182,7 +182,7 @@ var page = template.Must(template.New("").Parse(`<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Link this computer · transaver</title>
+<title>Link this computer · crossaver</title>
 <style>
   :root { color-scheme: light dark; --accent: #1f5fd6; }
   body { font: 15px/1.5 system-ui, sans-serif; margin: 0; display: grid; place-items: start center; padding: 64px 16px; }
@@ -198,10 +198,10 @@ var page = template.Must(template.New("").Parse(`<!DOCTYPE html>
 <body><main>
 {{if .Done}}
   <h1>Linked</h1>
-  <p>This computer is linked, and transaver will start when you log in. On the panel's Devices page, choose whose saves each profile holds.</p>
+  <p>This computer is linked, and crossaver will start when you log in. On the panel's Devices page, choose whose saves each profile holds.</p>
 {{else if .Code}}
   <h1>Approve this code</h1>
-  <p>Open the transaver panel, go to Devices, choose Link a device, and type:</p>
+  <p>Open the crossaver panel, go to Devices, choose Link a device, and type:</p>
   <p class="code">{{.Code}}</p>
 {{else}}
   <h1>Link this computer</h1>

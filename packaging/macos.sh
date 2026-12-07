@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds the macOS release files into OUT, for Apple silicon and Intel in
 # one (a universal binary):
-#   transaver-VERSION-macos.dmg      transaver.app, the menu-bar agent
-#   transaver-VERSION-macos.tar.gz   the bare program, for the command line
+#   crossaver-VERSION-macos.dmg      crossaver.app, the menu-bar agent
+#   crossaver-VERSION-macos.tar.gz   the bare program, for the command line
 #
 #   packaging/macos.sh VERSION OUT
 #
@@ -23,12 +23,12 @@ trap 'rm -rf "$WORK"' EXIT
 LDFLAGS="-s -w -X main.version=$VERSION"
 for arch in arm64 amd64; do
   CGO_ENABLED=1 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "$LDFLAGS" \
-    -o "$WORK/transaver-$arch" ./cmd/transaver
+    -o "$WORK/crossaver-$arch" ./cmd/crossaver
 done
-lipo -create -output "$WORK/transaver" "$WORK/transaver-arm64" "$WORK/transaver-amd64"
+lipo -create -output "$WORK/crossaver" "$WORK/crossaver-arm64" "$WORK/crossaver-amd64"
 
 # The icon, at every size Finder and the Dock ask for.
-I="$WORK/transaver.iconset"
+I="$WORK/crossaver.iconset"
 mkdir "$I"
 for s in 16 32 128 256 512; do
   sips -z $s $s packaging/icon-1024.png --out "$I/icon_${s}x$s.png" >/dev/null
@@ -36,18 +36,18 @@ for s in 16 32 128 256 512; do
 done
 
 D="$WORK/dmg"
-APP="$D/transaver.app"
+APP="$D/crossaver.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$WORK/transaver" "$APP/Contents/MacOS/transaver"
-iconutil -c icns -o "$APP/Contents/Resources/transaver.icns" "$I"
+cp "$WORK/crossaver" "$APP/Contents/MacOS/crossaver"
+iconutil -c icns -o "$APP/Contents/Resources/crossaver.icns" "$I"
 sed -e "s/@VERSION@/$V/" -e "s/@NUMVERSION@/$NUM/" packaging/macos-Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 codesign --force --sign - "$APP"
 ln -s /Applications "$D/Applications"
-hdiutil create -quiet -volname transaver -srcfolder "$D" -ov -format UDZO "$OUT/transaver-$V-macos.dmg"
+hdiutil create -quiet -volname crossaver -srcfolder "$D" -ov -format UDZO "$OUT/crossaver-$V-macos.dmg"
 
-T="$WORK/transaver-$V"
+T="$WORK/crossaver-$V"
 mkdir "$T"
-cp "$WORK/transaver" LICENSE NOTICE README.md "$T/"
-tar -C "$WORK" -czf "$OUT/transaver-$V-macos.tar.gz" "transaver-$V"
-echo "built transaver-$V-macos.dmg transaver-$V-macos.tar.gz"
+cp "$WORK/crossaver" LICENSE NOTICE README.md "$T/"
+tar -C "$WORK" -czf "$OUT/crossaver-$V-macos.tar.gz" "crossaver-$V"
+echo "built crossaver-$V-macos.dmg crossaver-$V-macos.tar.gz"

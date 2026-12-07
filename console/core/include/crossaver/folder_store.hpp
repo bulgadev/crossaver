@@ -2,8 +2,8 @@
 // plugin (saves under /vol/storage_mlc01/usr/save) and by the native build.
 //
 // Replacing works like internal/savefs in Go: every area is written in full
-// to "<folder>.transaver-new" first, and only when all of them are complete
-// is each one swapped in through "<folder>.transaver-old". A crash during the
+// to "<folder>.crossaver-new" first, and only when all of them are complete
+// is each one swapped in through "<folder>.crossaver-old". A crash during the
 // swap is repaired by the next scan(). Only POSIX calls are used, so the
 // same code runs on newlib's devoptab (Wii U, Switch) and on Linux.
 #pragma once
@@ -11,9 +11,9 @@
 #include <map>
 #include <string>
 
-#include "transaver/platform.hpp"
+#include "crossaver/platform.hpp"
 
-namespace transaver {
+namespace crossaver {
 
 class FolderStore : public SaveStore {
 public:
@@ -65,4 +65,4 @@ Result<std::string> read_file(const std::string& p, size_t max = 1 << 20);
 Result<std::vector<std::string>> list(const std::string& dir);
 }  // namespace fsutil
 
-}  // namespace transaver
+}  // namespace crossaver

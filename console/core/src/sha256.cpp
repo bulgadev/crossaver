@@ -1,8 +1,8 @@
-#include "transaver/sha256.hpp"
+#include "crossaver/sha256.hpp"
 
 #include <cstring>
 
-namespace transaver {
+namespace crossaver {
 namespace {
 
 constexpr uint32_t K[64] = {
@@ -112,4 +112,4 @@ std::string Sha256::hex(const void* data, size_t len) {
     return to_hex(d.data(), d.size());
 }
 
-}  // namespace transaver
+}  // namespace crossaver

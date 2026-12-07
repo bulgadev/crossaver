@@ -97,9 +97,9 @@ Unsigned binaries are where "normies" give up:
 
 ## Proposed shape
 
-One binary, `transaver`, per OS:
+One binary, `crossaver`, per OS:
 
-- `transaver` with no arguments starts the agent and its tray icon. The
+- `crossaver` with no arguments starts the agent and its tray icon. The
   existing subcommands (`pair`, `detect`, `sync`) stay for scripts and
   for Linux servers.
 - **Pairing opens the browser** at `<server>/link?code=…`. If you're

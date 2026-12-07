@@ -12,7 +12,7 @@ import (
 )
 
 // Config is the agent's settings file, agent.json in the user's config
-// folder (~/.config/transaver on Linux, %AppData%\transaver on Windows).
+// folder (~/.config/crossaver on Linux, %AppData%\crossaver on Windows).
 type Config struct {
 	Server    string          `json:"server"`
 	Token     string          `json:"token"`
@@ -33,7 +33,7 @@ func DefaultConfigPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "transaver", "agent.json"), nil
+	return filepath.Join(dir, "crossaver", "agent.json"), nil
 }
 
 // LoadConfig reads the config. A missing file is an empty config.

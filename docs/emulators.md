@@ -45,7 +45,7 @@ legacy folder, which every build reads.
 name prints it as a number, high 64 bits first, in uppercase:
 `EC573727F509799675F6E5112C581D7E`. The newer name prints the 16 bytes in
 memory order, in lowercase, which on a little-endian machine is the same
-bytes reversed: `7e1d582c11e5f67596790..`. transaver uses the legacy
+bytes reversed: `7e1d582c11e5f67596790..`. crossaver uses the legacy
 spelling everywhere. `TestUIDSpellings` checks the conversion both ways.
 
 **Profiles.** `profiles.dat` has 16 bytes of header, then 8 entries of

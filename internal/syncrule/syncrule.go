@@ -10,7 +10,7 @@
 // The rules and the reasoning behind them are in docs/sync-rule.md.
 package syncrule
 
-import "github.com/bulgadev/transaver/internal/manifest"
+import "github.com/bulgadev/crossaver/internal/manifest"
 
 // Action is the server's answer to a device.
 type Action string

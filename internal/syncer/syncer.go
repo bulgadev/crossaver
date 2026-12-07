@@ -13,10 +13,10 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/bulgadev/transaver/internal/client"
-	"github.com/bulgadev/transaver/internal/manifest"
-	"github.com/bulgadev/transaver/internal/protocol"
-	"github.com/bulgadev/transaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/client"
+	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/savefs"
 )
 
 // Save is a save the engine can read and replace.

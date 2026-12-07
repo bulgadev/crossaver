@@ -20,8 +20,8 @@ const (
 var Scopes = []string{ScopeSavesRead, ScopeSavesWrite, ScopeDevicesRead}
 
 // tokenPrefix starts every access token, so secret scanners and people can
-// tell one apart from other secrets, device tokens (tsv_) included.
-const tokenPrefix = "tsa_"
+// tell one apart from other secrets, device tokens (cxd_) included.
+const tokenPrefix = "cxa_"
 
 // AccessToken is a token for the public API, without the secret.
 type AccessToken struct {

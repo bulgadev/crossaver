@@ -1,12 +1,12 @@
-// Command transaver is the PC agent: it pairs with a server, finds emulator
+// Command crossaver is the PC agent: it pairs with a server, finds emulator
 // saves, and keeps them in sync.
 //
-//	transaver pair <server-url> [-name NAME]
-//	transaver detect
-//	transaver sync
-//	transaver run
-//	transaver tray
-//	transaver autostart on|off
+//	crossaver pair <server-url> [-name NAME]
+//	crossaver detect
+//	crossaver sync
+//	crossaver run
+//	crossaver tray
+//	crossaver autostart on|off
 package main
 
 import (
@@ -19,24 +19,24 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/bulgadev/transaver/internal/agent"
-	"github.com/bulgadev/transaver/internal/client"
-	"github.com/bulgadev/transaver/internal/protocol"
-	"github.com/bulgadev/transaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/agent"
+	"github.com/bulgadev/crossaver/internal/client"
+	"github.com/bulgadev/crossaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 var version = "dev"
 
-const usage = `transaver keeps emulator saves in sync with a transaver server.
+const usage = `crossaver keeps emulator saves in sync with a crossaver server.
 
 Usage:
-  transaver pair <server-url> [-name NAME]   pair this computer with a server
-  transaver detect                           list emulators, profiles and saves found
-  transaver sync                             sync once and print what happened
-  transaver run                              keep syncing (run this as a service)
-  transaver tray                             keep syncing, with a tray icon
-  transaver autostart on|off                 start the tray icon at login
-  transaver version
+  crossaver pair <server-url> [-name NAME]   pair this computer with a server
+  crossaver detect                           list emulators, profiles and saves found
+  crossaver sync                             sync once and print what happened
+  crossaver run                              keep syncing (run this as a service)
+  crossaver tray                             keep syncing, with a tray icon
+  crossaver autostart on|off                 start the tray icon at login
+  crossaver version
 
 Flags for every command:
   -config PATH   config file (default: %s)
@@ -44,7 +44,7 @@ Flags for every command:
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "transaver:", err)
+		fmt.Fprintln(os.Stderr, "crossaver:", err)
 		os.Exit(1)
 	}
 }
@@ -89,7 +89,7 @@ func run(args []string) error {
 
 	switch cmd {
 	case "version":
-		fmt.Println("transaver", version)
+		fmt.Println("crossaver", version)
 		return nil
 	case "pair":
 		return pair(ctx, cfg, positional, *name)
@@ -103,7 +103,7 @@ func run(args []string) error {
 	case "autostart":
 		return autostartCmd(cfg, positional)
 	default:
-		return fmt.Errorf("unknown command %q; run transaver help", cmd)
+		return fmt.Errorf("unknown command %q; run crossaver help", cmd)
 	}
 }
 
@@ -115,19 +115,19 @@ func interactive() bool {
 
 func pair(ctx context.Context, cfg *agent.Config, args []string, name string) error {
 	if len(args) != 1 {
-		return errors.New("usage: transaver pair <server-url> [-name NAME]")
+		return errors.New("usage: crossaver pair <server-url> [-name NAME]")
 	}
 	if name == "" {
 		name, _ = os.Hostname()
 	}
 	token, err := client.Pair(ctx, args[0], name, "agent", func(start protocol.PairResponse) {
 		if start.LinkURL == "" { // a server from before link URLs
-			fmt.Printf("\nOpen the transaver panel and approve this code:\n\n    %s\n\nWaiting...\n", start.Code)
+			fmt.Printf("\nOpen the crossaver panel and approve this code:\n\n    %s\n\nWaiting...\n", start.Code)
 			return
 		}
 		opened := openBrowser(start.LinkURL) == nil
 		if opened {
-			fmt.Printf("\nYour browser should open the transaver panel. Check it shows this code, then approve it:\n\n")
+			fmt.Printf("\nYour browser should open the crossaver panel. Check it shows this code, then approve it:\n\n")
 		} else {
 			fmt.Printf("\nOpen this link in a browser and approve the code:\n\n    %s\n\n", start.LinkURL)
 		}
@@ -141,7 +141,7 @@ func pair(ctx context.Context, cfg *agent.Config, args []string, name string) er
 		return err
 	}
 	fmt.Println("Linked. Next: on the panel's Devices page, choose whose saves each profile holds.")
-	fmt.Println("Then run: transaver sync")
+	fmt.Println("Then run: crossaver sync")
 	return nil
 }
 
@@ -188,7 +188,7 @@ func newAgent(cfg *agent.Config, log *slog.Logger) (*agent.Agent, error) {
 		return nil, err
 	}
 	if len(ems) == 0 {
-		return nil, errors.New("no emulators found; run transaver detect")
+		return nil, errors.New("no emulators found; run crossaver detect")
 	}
 	return &agent.Agent{Emulators: ems, Engine: &syncer.Engine{Client: c, Log: log}, Log: log}, nil
 }

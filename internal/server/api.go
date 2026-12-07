@@ -12,11 +12,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/blobstore"
-	"github.com/bulgadev/transaver/internal/manifest"
-	"github.com/bulgadev/transaver/internal/protocol"
-	"github.com/bulgadev/transaver/internal/store"
-	"github.com/bulgadev/transaver/internal/syncrule"
+	"github.com/bulgadev/crossaver/internal/blobstore"
+	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/store"
+	"github.com/bulgadev/crossaver/internal/syncrule"
 )
 
 // maxJSON bounds request bodies. A manifest at its entry limit with long
@@ -83,7 +83,7 @@ func bearer(r *http.Request) (string, bool) {
 }
 
 func (a *API) info(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, protocol.Info{Server: "transaver", Version: a.Version, Protocol: protocol.Version})
+	writeJSON(w, http.StatusOK, protocol.Info{Server: "crossaver", Version: a.Version, Protocol: protocol.Version})
 }
 
 func (a *API) pair(w http.ResponseWriter, r *http.Request) {

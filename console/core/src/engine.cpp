@@ -1,11 +1,11 @@
-#include "transaver/engine.hpp"
+#include "crossaver/engine.hpp"
 
 #include <map>
 #include <vector>
 
-#include "transaver/sha256.hpp"
+#include "crossaver/sha256.hpp"
 
-namespace transaver {
+namespace crossaver {
 namespace {
 
 constexpr int kAttempts = 3;
@@ -105,7 +105,7 @@ Result<Outcome> Engine::once(const Target& t) {
         if (!plan->has_snapshot) return fail("engine: pull without a snapshot");
         const Snapshot& snap = plan->snapshot;
         if (snap.manifest.hash() != snap.content_hash) return fail("engine: server manifest does not match its hash");
-        TSV_TRY(restore(*t.save, snap.manifest));
+        CXS_TRY(restore(*t.save, snap.manifest));
 
         // Acknowledge what is actually stored now, not what we meant to
         // write, so a mangled write is never recorded as synced.
@@ -113,7 +113,7 @@ Result<Outcome> Engine::once(const Target& t) {
         if (!after.ok()) return after.error();
         auto got = Manifest::make(std::move(*after));
         if (!got.ok()) return got.error();
-        TSV_TRY(client_.ack(t.profile, plan->line, snap.id, got->hash()));
+        CXS_TRY(client_.ack(t.profile, plan->line, snap.id, got->hash()));
         return Outcome{act, snap.id};
     }
 
@@ -128,14 +128,14 @@ Result<int> Engine::upload(SaveStore& save, const Manifest& m, const std::vector
         if (it == by_hash.end()) return fail("engine: server asked for " + h + ", which this save does not have");
         auto r = save.open(it->second->path);
         if (!r.ok()) return r.error();
-        TSV_TRY(client_.put_blob(h, **r, it->second->size));
+        CXS_TRY(client_.put_blob(h, **r, it->second->size));
         log_.info("uploaded " + it->second->path);
     }
     return int(hashes.size());
 }
 
 Status Engine::restore(SaveStore& save, const Manifest& m) {
-    TSV_TRY(save.begin_replace());
+    CXS_TRY(save.begin_replace());
     for (const auto& e : m.entries()) {
         auto w = save.create(e.path, e.size);
         if (!w.ok()) {
@@ -154,4 +154,4 @@ Status Engine::restore(SaveStore& save, const Manifest& m) {
     return st;
 }
 
-}  // namespace transaver
+}  // namespace crossaver

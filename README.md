@@ -1,7 +1,7 @@
-# transaver
+# crossaver
 
 Play a game on your Switch, keep going in Eden on your PC, finish it on
-the Switch again. transaver keeps one save history per game and per
+the Switch again. crossaver keeps one save history per game and per
 player, across real consoles and their emulators, on a server you run
 yourself.
 
@@ -10,7 +10,7 @@ It works with the Nintendo Switch and Wii U and their emulators: Eden
 
 ```
    Switch app ──┐
- Wii U plugin ──┼──▶  transaver-server  ◀──  PC agent (Eden, Ryujinx, Cemu)
+ Wii U plugin ──┼──▶  crossaver-server  ◀──  PC agent (Eden, Ryujinx, Cemu)
                 │     history, conflicts,
                 │     web panel
 ```
@@ -19,7 +19,7 @@ It works with the Nintendo Switch and Wii U and their emulators: Eden
 
 - **Moves saves between consoles and emulators without converting
   anything.** A Switch save and an Eden save are the same bytes in
-  different folders, and so are a Wii U save and a Cemu save. transaver
+  different folders, and so are a Wii U save and a Cemu save. crossaver
   knows the folders.
 - **Never overwrites progress it hasn't stored.** If two devices both
   played since they last synced, you get a conflict in the web panel
@@ -29,6 +29,9 @@ It works with the Nintendo Switch and Wii U and their emulators: Eden
   the save's own journal and is committed in one step. Elsewhere, the new
   save is staged next to the old one and swapped in. A crash or a dropped
   connection leaves the old save as it was.
+- **Works from a browser too.** Upload a save from JKSV, Eden, Ryujinx,
+  Cemu or SaveMii, download any version for another one, and settle
+  conflicts from your phone.
 - **Stays out of the way.** The PC agent syncs when you close an emulator.
   The Wii U plugin syncs each time the Wii U Menu comes up. On the Switch,
   open the app and press A.
@@ -39,6 +42,7 @@ It works with the Nintendo Switch and Wii U and their emulators: Eden
 |---|---|
 | Server and web panel | Works. Tested. |
 | PC agent: Eden, Citron, Sudachi, yuzu, Ryujinx, Cemu | Works on synthetic installs in tests. Needs more real-world mileage. |
+| Desktop tray app | Tested on Linux. The Windows and macOS builds haven't been run yet. |
 | Switch app | Builds. First hardware test pending. |
 | Wii U plugin | Builds. Never run on hardware. |
 
@@ -47,29 +51,31 @@ point an untested piece at them.
 
 ## Quick start
 
-Everything below is on the
-[releases page](https://github.com/bulgadev/transaver/releases), except
-the server, which is an image.
+There will be a public server at
+[crossaver.bulgaaw.com](https://crossaver.bulgaaw.com). Sign-ups aren't
+open yet, so for now run your own. The downloads are on the
+[releases page](https://github.com/bulgadev/crossaver/releases), and the
+server is an image.
 
 **Server**, on any machine your devices can reach:
 
 ```sh
-docker run -d --name transaver -p 8420:8420 -v transaver-data:/data ghcr.io/bulgadev/transaver-server
-docker logs transaver        # prints a setup link
+docker run -d --name crossaver -p 8420:8420 -v crossaver-data:/data ghcr.io/bulgadev/crossaver-server
+docker logs crossaver        # prints a setup link
 ```
 
 Open the setup link from the log to create your account. To sign in
 later without setting up email, run
-`docker exec transaver /transaver-server login-link`. Email and the other
+`docker exec crossaver /crossaver-server login-link`. Email and the other
 settings are in [docs/server.md](docs/server.md).
 
 **PC**, next to your emulators: install the Windows setup, the macOS
-`.dmg` or the Linux `.deb` (or tarball), and start transaver. It opens a
+`.dmg` or the Linux `.deb` (or tarball), and start crossaver. It opens a
 page asking for your server's address, then the panel's link page:
 approve, and it syncs from then on, starting when you log in. Then, on
 the panel's Devices page, choose which player each emulator profile
-belongs to. On a machine without a desktop, use `transaver pair <server>`
-and `transaver run` instead ([docs/pc-agent.md](docs/pc-agent.md)).
+belongs to. On a machine without a desktop, use `crossaver pair <server>`
+and `crossaver run` instead ([docs/pc-agent.md](docs/pc-agent.md)).
 
 The PC downloads aren't code-signed yet, so the first start asks:
 
@@ -77,20 +83,21 @@ The PC downloads aren't code-signed yet, so the first start asks:
   then **Run anyway**.
 - **macOS** refuses to open it the first time. Then open **System
   Settings → Privacy & Security** and choose **Open Anyway** next to the
-  message about transaver.
+  message about crossaver.
 
 Check a download against `SHA256SUMS` on the releases page if you want to
 be sure it's ours ([docs/releasing.md](docs/releasing.md#signing)).
 
-**Switch.** Copy `transaver.nro` to `/switch/` on the SD card. Open it from
+**Switch.** Copy `crossaver.nro` to `/switch/` on the SD card. Open it from
 the Homebrew Menu, type the server address, and approve the code at
 `<server>/link`. See
 [docs/switch-app.md](docs/switch-app.md).
 
-**Wii U.** Copy `transaver.wps` to
+**Wii U.** Copy `crossaver.wps` to
 `sd:/wiiu/environments/aroma/plugins/`. Put
-`{"server": "http://<server>:8420"}` in `sd:/wiiu/transaver/config.json`.
-See [docs/wiiu-plugin.md](docs/wiiu-plugin.md).
+`{"server": "http://<server>:8420"}` in `sd:/wiiu/crossaver/config.json`.
+The plugin only speaks plain HTTP for now, so use it with a server on
+your home network. See [docs/wiiu-plugin.md](docs/wiiu-plugin.md).
 
 ## How it works
 
@@ -117,11 +124,11 @@ model, every emulator's save layout with sources, and a page per piece.
 
 ```sh
 make test        # Go tests, plus the C++ engine with sanitizers and the interop test
-make server      # bin/transaver-server
-make agent       # bin/transaver
-make switch      # console/switch/transaver.nro; needs Docker
-make wiiu        # console/wiiu/transaver.wps; needs Docker
-docker build -t transaver-server .
+make server      # bin/crossaver-server
+make agent       # bin/crossaver
+make switch      # console/switch/crossaver.nro; needs Docker
+make wiiu        # console/wiiu/crossaver.wps; needs Docker
+docker build -t crossaver-server .
 ```
 
 Releases are built by CI from a version tag; see

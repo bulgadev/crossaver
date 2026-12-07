@@ -1,4 +1,4 @@
-#include "transaver/http.hpp"
+#include "crossaver/http.hpp"
 
 #include <cerrno>
 #include <memory>
@@ -13,7 +13,7 @@
 
 #include "net.hpp"
 
-namespace transaver {
+namespace crossaver {
 
 const char kNoHttps[] = "this build can't use https; use http:// on your local network";
 
@@ -205,7 +205,7 @@ Result<HttpResponse> read_response(ByteSource& src, Writer* sink, size_t max_bod
                 auto got = in.some(buf, left < sizeof buf ? size_t(left) : sizeof buf);
                 if (!got.ok()) return got.error();
                 if (*got == 0) return fail("http: connection closed mid-chunk");
-                TSV_TRY(out.put(buf, *got));
+                CXS_TRY(out.put(buf, *got));
                 left -= *got;
             }
             auto crlf = in.line();
@@ -217,7 +217,7 @@ Result<HttpResponse> read_response(ByteSource& src, Writer* sink, size_t max_bod
             auto got = in.some(buf, left < sizeof buf ? size_t(left) : sizeof buf);
             if (!got.ok()) return got.error();
             if (*got == 0) return fail("http: connection closed before the body ended");
-            TSV_TRY(out.put(buf, *got));
+            CXS_TRY(out.put(buf, *got));
             left -= *got;
         }
     } else if (resp.status != 204 && resp.status != 304) {
@@ -226,10 +226,10 @@ Result<HttpResponse> read_response(ByteSource& src, Writer* sink, size_t max_bod
             auto got = in.some(buf, sizeof buf);
             if (!got.ok()) return got.error();
             if (*got == 0) break;
-            TSV_TRY(out.put(buf, *got));
+            CXS_TRY(out.put(buf, *got));
         }
     }
-    if (to_sink) TSV_TRY(sink->close());
+    if (to_sink) CXS_TRY(sink->close());
     return resp;
 }
 
@@ -287,7 +287,7 @@ public:
 
     Status send_all(const char* p, size_t n) override {
         while (n > 0) {
-            TSV_TRY(wait_ready(fd_, true, timeout_));
+            CXS_TRY(wait_ready(fd_, true, timeout_));
             ssize_t w = ::send(fd_, p, n, 0);
             if (w < 0 && errno == EINTR) continue;
             if (w <= 0) return fail(std::string("http: send failed: ") + std::strerror(errno));
@@ -299,7 +299,7 @@ public:
 
     Result<size_t> read(char* buf, size_t n) override {
         for (;;) {
-            TSV_TRY(wait_ready(fd_, false, timeout_));
+            CXS_TRY(wait_ready(fd_, false, timeout_));
             ssize_t r = ::recv(fd_, buf, n, 0);
             if (r < 0 && errno == EINTR) continue;
             if (r < 0) return fail(std::string("http: receive failed: ") + std::strerror(errno));
@@ -320,10 +320,10 @@ std::unique_ptr<Conn> plain(Socket& sock) { return std::make_unique<PlainConn>(s
 
 Result<HttpResponse> SocketTransport::send(const HttpRequest& req, Writer* sink) {
     net::Socket sock;
-    TSV_TRY(sock.connect(url_, timeout_));
+    CXS_TRY(sock.connect(url_, timeout_));
     std::unique_ptr<net::Conn> conn;
     if (url_.tls) {
-#ifdef TSV_TLS
+#ifdef CXS_TLS
         auto c = net::tls(sock, url_.host, tls_);
         if (!c.ok()) return c.error();
         conn = std::move(*c);
@@ -343,7 +343,7 @@ Result<HttpResponse> SocketTransport::send(const HttpRequest& req, Writer* sink)
     head += "Content-Length: " + std::to_string(length) + "\r\n";
     for (const auto& [k, v] : req.headers) head += k + ": " + v + "\r\n";
     head += "\r\n";
-    TSV_TRY(conn->send_all(head.data(), head.size()));
+    CXS_TRY(conn->send_all(head.data(), head.size()));
 
     if (req.body_stream) {
         char buf[16384];
@@ -352,15 +352,15 @@ Result<HttpResponse> SocketTransport::send(const HttpRequest& req, Writer* sink)
             auto n = req.body_stream->read(buf, sizeof buf);
             if (!n.ok()) return n.error();
             if (*n == 0) break;
-            TSV_TRY(conn->send_all(buf, *n));
+            CXS_TRY(conn->send_all(buf, *n));
             sent += *n;
         }
         if (sent != length) return fail("http: body was shorter or longer than announced");
     } else if (!req.body.empty()) {
-        TSV_TRY(conn->send_all(req.body.data(), req.body.size()));
+        CXS_TRY(conn->send_all(req.body.data(), req.body.size()));
     }
 
     return read_response(*conn, sink);
 }
 
-}  // namespace transaver
+}  // namespace crossaver

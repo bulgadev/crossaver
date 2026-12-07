@@ -3,14 +3,14 @@
 #include <string>
 
 #include "check.hpp"
-#include "transaver/client.hpp"
-#include "transaver/folder_store.hpp"
-#include "transaver/http.hpp"
-#include "transaver/json.hpp"
-#include "transaver/manifest.hpp"
-#include "transaver/sha256.hpp"
+#include "crossaver/client.hpp"
+#include "crossaver/folder_store.hpp"
+#include "crossaver/http.hpp"
+#include "crossaver/json.hpp"
+#include "crossaver/manifest.hpp"
+#include "crossaver/sha256.hpp"
 
-using namespace transaver;
+using namespace crossaver;
 
 // --- sha256 -----------------------------------------------------------------
 
@@ -197,9 +197,9 @@ TEST(url_parsing) {
     EXPECT_EQ(u->host, std::string("192.168.1.20"));
     EXPECT_EQ(int(u->port), 8420);
     EXPECT_EQ(u->base_path, std::string(""));
-    auto p = parse_url("http://saves.lan/transaver");
+    auto p = parse_url("http://saves.lan/crossaver");
     EXPECT_EQ(int(p->port), 80);
-    EXPECT_EQ(p->base_path, std::string("/transaver"));
+    EXPECT_EQ(p->base_path, std::string("/crossaver"));
     EXPECT(!p->tls);
     auto s = parse_url("https://saves.example.com");
     if (kHttpsSupported) {
@@ -220,17 +220,17 @@ TEST(url_parsing) {
 // --- folder store -----------------------------------------------------------
 
 static std::string temp_dir() {
-    char tmpl[] = "/tmp/tsv-core-test-XXXXXX";
+    char tmpl[] = "/tmp/cxs-core-test-XXXXXX";
     return mkdtemp(tmpl);
 }
 
 static Status write_all(SaveStore& s, const std::map<std::string, std::string>& files) {
-    TSV_TRY(s.begin_replace());
+    CXS_TRY(s.begin_replace());
     for (const auto& [path, data] : files) {
         auto w = s.create(path, data.size());
         if (!w.ok()) return w.error();
-        TSV_TRY((*w)->write(data.data(), data.size()));
-        TSV_TRY((*w)->close());
+        CXS_TRY((*w)->write(data.data(), data.size()));
+        CXS_TRY((*w)->close());
     }
     return s.commit_replace();
 }
@@ -264,7 +264,7 @@ TEST(folder_store_abort_keeps_old_save) {
     auto m = Manifest::make(*s.scan());
     EXPECT_EQ(m->entries().size(), size_t(1));
     EXPECT_EQ(m->entries()[0].path, std::string("account/keep.sav"));
-    EXPECT(!fsutil::exists(dir + "/acct.transaver-new"));
+    EXPECT(!fsutil::exists(dir + "/acct.crossaver-new"));
     (void)fsutil::remove_all(dir);
 }
 
@@ -272,13 +272,13 @@ TEST(folder_store_recovers_interrupted_swap) {
     std::string dir = temp_dir();
     // Crash after moving the old save aside but before moving the new one
     // in: the old save must come back.
-    EXPECT(fsutil::write_file(dir + "/acct.transaver-old/x.sav", "old").ok());
-    EXPECT(fsutil::write_file(dir + "/acct.transaver-new/x.sav", "half written").ok());
+    EXPECT(fsutil::write_file(dir + "/acct.crossaver-old/x.sav", "old").ok());
+    EXPECT(fsutil::write_file(dir + "/acct.crossaver-new/x.sav", "half written").ok());
     FolderStore s({{"account", dir + "/acct"}});
     auto m = Manifest::make(*s.scan());
     EXPECT_EQ(m->entries().size(), size_t(1));
     EXPECT_EQ(*fsutil::read_file(dir + "/acct/x.sav"), std::string("old"));
-    EXPECT(!fsutil::exists(dir + "/acct.transaver-new"));
+    EXPECT(!fsutil::exists(dir + "/acct.crossaver-new"));
     (void)fsutil::remove_all(dir);
 }
 
@@ -306,7 +306,7 @@ TEST(folder_store_hooks) {
     HookedStore s({{"account", dir + "/acct"}});
     EXPECT(write_all(s, {{"account/f.sav", "x"}}).ok());
     EXPECT_EQ(s.prepared.size(), size_t(1));
-    EXPECT_EQ(s.prepared[0], dir + "/acct.transaver-new");
+    EXPECT_EQ(s.prepared[0], dir + "/acct.crossaver-new");
     EXPECT_EQ(s.committed, 1);
     (void)fsutil::remove_all(dir);
 }

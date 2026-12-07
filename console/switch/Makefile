@@ -1,8 +1,8 @@
-# transaver for Nintendo Switch (libnx homebrew).
+# crossaver for Nintendo Switch (libnx homebrew).
 #
 #   docker run --rm -v "$PWD/../..":/src -w /src/console/switch devkitpro/devkita64 make
 #
-# Builds transaver.nro from source/ and the shared engine in ../core.
+# Builds crossaver.nro from source/ and the shared engine in ../core.
 # Based on the libnx application template.
 
 .SUFFIXES:
@@ -14,20 +14,20 @@ endif
 TOPDIR ?= $(CURDIR)
 include $(DEVKITPRO)/libnx/switch_rules
 
-APP_TITLE   := transaver
-APP_AUTHOR  := transaver contributors
+APP_TITLE   := crossaver
+APP_AUTHOR  := crossaver contributors
 APP_VERSION := 0.1.0
 ICON        := icon.jpg
 
-TARGET   := transaver
+TARGET   := crossaver
 BUILD    := build
 SOURCES  := source ../core/src
 DATA     :=
 INCLUDES := source ../core/include
 
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
-# TSV_TLS: HTTPS through mbedTLS, from devkitPro's portlibs.
-CFLAGS   := -g -Wall -Wextra -Wno-missing-field-initializers -O2 -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDE) -D__SWITCH__ -DTSV_TLS
+# CXS_TLS: HTTPS through mbedTLS, from devkitPro's portlibs.
+CFLAGS   := -g -Wall -Wextra -Wno-missing-field-initializers -O2 -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDE) -D__SWITCH__ -DCXS_TLS
 CXXFLAGS := $(CFLAGS) -std=gnu++17 -fno-rtti -fno-exceptions
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)

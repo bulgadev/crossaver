@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bulgadev/transaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/manifest"
 )
 
 // Format is a way to lay out a download, named by Key in the URL.
@@ -23,7 +23,7 @@ type Profile struct {
 var yuzuFlavors = map[string]string{"eden": "Eden", "citron": "Citron", "sudachi": "Sudachi", "yuzu": "yuzu"}
 
 // Formats lists the layouts a version of game can be downloaded in,
-// besides transaver's own. Emulator layouts need the user's id there,
+// besides crossaver's own. Emulator layouts need the user's id there,
 // so they're offered for the player's profiles in that emulator; Cemu's
 // first account, 80000001, stands in when there are none.
 func Formats(game string, profiles []Profile) []Format {
@@ -66,7 +66,7 @@ func label(emulator, profile string) string {
 }
 
 // Export returns the paths a snapshot entry gets in a download in format
-// (a Format's Key), or none to leave it out. "" is transaver's own layout.
+// (a Format's Key), or none to leave it out. "" is crossaver's own layout.
 func Export(format, game string) (func(entryPath string) []string, error) {
 	kind, arg, _ := strings.Cut(format, ":")
 	platform, id, _ := strings.Cut(game, ":")

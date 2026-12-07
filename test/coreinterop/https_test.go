@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/protocol"
+	"github.com/bulgadev/crossaver/internal/protocol"
 )
 
 // authority is a test CA that signs server certificates.
@@ -82,8 +82,8 @@ func (e *env) serveTLS(cert tls.Certificate, host string) string {
 	return u.String()
 }
 
-// tsv runs tsv-core with TSV_CA_FILE set to ca, if any.
-func (e *env) tsv(ca []byte, args ...string) (stdout, stderr string, err error) {
+// cxs runs cxs-core with CXS_CA_FILE set to ca, if any.
+func (e *env) cxs(ca []byte, args ...string) (stdout, stderr string, err error) {
 	e.t.Helper()
 	cmd := exec.Command(e.bin, args...)
 	cmd.Env = os.Environ()
@@ -92,7 +92,7 @@ func (e *env) tsv(ca []byte, args ...string) (stdout, stderr string, err error) 
 		if err := os.WriteFile(f, ca, 0o600); err != nil {
 			e.t.Fatal(err)
 		}
-		cmd.Env = append(cmd.Env, "TSV_CA_FILE="+f)
+		cmd.Env = append(cmd.Env, "CXS_CA_FILE="+f)
 	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -103,7 +103,7 @@ func (e *env) tsv(ca []byte, args ...string) (stdout, stderr string, err error) 
 // The C++ engine syncs over HTTPS, trusting a private authority.
 func TestHTTPS(t *testing.T) {
 	e := setup(t)
-	ca := newAuthority(t, "transaver test CA")
+	ca := newAuthority(t, "crossaver test CA")
 	now := time.Now()
 	server := e.serveTLS(ca.issue(t, []string{"localhost"}, now.Add(-time.Hour), now.Add(time.Hour)), "localhost")
 	token := e.pair("switch")
@@ -113,7 +113,7 @@ func TestHTTPS(t *testing.T) {
 	write(t, dev, map[string]string{"options.bin": "x"})
 
 	for _, want := range []string{protocol.ActionPush, protocol.ActionNone} {
-		out, errOut, err := e.tsv(ca.pem, "sync", server, token, game, profile, acct, dev)
+		out, errOut, err := e.cxs(ca.pem, "sync", server, token, game, profile, acct, dev)
 		if err != nil || !strings.Contains(out, "action="+want) {
 			t.Fatalf("sync over https, want %s: %v\n%s%s", want, err, out, errOut)
 		}
@@ -129,7 +129,7 @@ func TestHTTPS(t *testing.T) {
 // Certificates that mustn't be accepted, and what the console says.
 func TestHTTPSRefusals(t *testing.T) {
 	e := setup(t)
-	ca := newAuthority(t, "transaver test CA")
+	ca := newAuthority(t, "crossaver test CA")
 	other := newAuthority(t, "someone else")
 	now := time.Now()
 	good := ca.issue(t, []string{"localhost"}, now.Add(-time.Hour), now.Add(time.Hour))
@@ -149,7 +149,7 @@ func TestHTTPSRefusals(t *testing.T) {
 		{"plain http server", strings.Replace(e.url, "http://", "https://", 1), ca.pem, "couldn't start a secure connection"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, errOut, err := e.tsv(c.ca, "lines", c.server, "tsv_x", profile)
+			_, errOut, err := e.cxs(c.ca, "lines", c.server, "cxd_x", profile)
 			if err == nil || !strings.Contains(errOut, c.want) {
 				t.Fatalf("want an error with %q, got %v: %s", c.want, err, errOut)
 			}
@@ -157,7 +157,7 @@ func TestHTTPSRefusals(t *testing.T) {
 	}
 
 	// A ca.pem that isn't one is reported as such.
-	_, errOut, err := e.tsv([]byte("not a certificate"), "lines", e.serveTLS(good, "localhost"), "tsv_x", profile)
+	_, errOut, err := e.cxs([]byte("not a certificate"), "lines", e.serveTLS(good, "localhost"), "cxd_x", profile)
 	if err == nil || !strings.Contains(errOut, "ca.pem") {
 		t.Fatalf("bad ca.pem: %v: %s", err, errOut)
 	}

@@ -10,11 +10,11 @@ import (
 
 func TestQuoteExec(t *testing.T) {
 	for in, want := range map[string]string{
-		"/usr/bin/transaver":         "/usr/bin/transaver",
+		"/usr/bin/crossaver":         "/usr/bin/crossaver",
 		"tray":                       "tray",
-		"/home/me/My Apps/transaver": `"/home/me/My Apps/transaver"`,
+		"/home/me/My Apps/crossaver": `"/home/me/My Apps/crossaver"`,
 		`/opt/a"b$c`:                 `"/opt/a\"b\$c"`,
-		"/opt/100%/transaver":        "/opt/100%%/transaver",
+		"/opt/100%/crossaver":        "/opt/100%%/crossaver",
 		"":                           `""`,
 	} {
 		if got := quoteExec(in); got != want {
@@ -25,8 +25,8 @@ func TestQuoteExec(t *testing.T) {
 
 func TestQuoteWindows(t *testing.T) {
 	for in, want := range map[string]string{
-		`C:\transaver\transaver.exe`:               `C:\transaver\transaver.exe`,
-		`C:\Program Files\transaver\transaver.exe`: `"C:\Program Files\transaver\transaver.exe"`,
+		`C:\crossaver\crossaver.exe`:               `C:\crossaver\crossaver.exe`,
+		`C:\Program Files\crossaver\crossaver.exe`: `"C:\Program Files\crossaver\crossaver.exe"`,
 		`C:\a b\`:  `"C:\a b\\"`,
 		`say "hi"`: `"say \"hi\""`,
 		`a\"b c`:   `"a\\\"b c"`,
@@ -46,11 +46,11 @@ func TestEnableDisable(t *testing.T) {
 	if on, err := Enabled(); err != nil || on {
 		t.Fatalf("before: %v %v", on, err)
 	}
-	if err := Enable(Entry{Exe: "/opt/my apps/transaver", Args: []string{"tray"}}); err != nil {
+	if err := Enable(Entry{Exe: "/opt/my apps/crossaver", Args: []string{"tray"}}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "autostart", "transaver.desktop"))
-	if err != nil || !strings.Contains(string(b), "\nExec=\"/opt/my apps/transaver\" tray\n") {
+	b, err := os.ReadFile(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "autostart", "crossaver.desktop"))
+	if err != nil || !strings.Contains(string(b), "\nExec=\"/opt/my apps/crossaver\" tray\n") {
 		t.Fatalf("entry: %s %v", b, err)
 	}
 	if on, _ := Enabled(); !on {

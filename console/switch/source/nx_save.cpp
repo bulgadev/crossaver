@@ -5,17 +5,17 @@
 #include <cstring>
 #include <memory>
 
-#include "transaver/folder_store.hpp"
+#include "crossaver/folder_store.hpp"
 
 namespace nx {
 namespace {
 
-using transaver::fail;
+using crossaver::fail;
 
-constexpr char kAccountMount[] = "tsva";
-constexpr char kDeviceMount[] = "tsvd";
-constexpr char kAccountRoot[] = "tsva:/";
-constexpr char kDeviceRoot[] = "tsvd:/";
+constexpr char kAccountMount[] = "cxsa";
+constexpr char kDeviceMount[] = "cxsd";
+constexpr char kAccountRoot[] = "cxsa:/";
+constexpr char kDeviceRoot[] = "cxsd:/";
 
 std::string hex_result(::Result rc) {
     char buf[64];
@@ -25,27 +25,27 @@ std::string hex_result(::Result rc) {
 }
 
 // A Writer that explains the one failure people will actually hit.
-class JournalWriter : public transaver::Writer {
+class JournalWriter : public crossaver::Writer {
 public:
-    explicit JournalWriter(std::unique_ptr<transaver::Writer> inner) : inner_(std::move(inner)) {}
-    transaver::Status write(const void* d, size_t n) override { return explain(inner_->write(d, n)); }
-    transaver::Status close() override { return explain(inner_->close()); }
+    explicit JournalWriter(std::unique_ptr<crossaver::Writer> inner) : inner_(std::move(inner)) {}
+    crossaver::Status write(const void* d, size_t n) override { return explain(inner_->write(d, n)); }
+    crossaver::Status close() override { return explain(inner_->close()); }
 
 private:
-    static transaver::Status explain(transaver::Status st) {
+    static crossaver::Status explain(crossaver::Status st) {
         if (st.ok()) return st;
         return fail(st.error().message +
                     ". If this save is large, it may not fit in the save's journal in one step; "
                     "nothing was changed.");
     }
-    std::unique_ptr<transaver::Writer> inner_;
+    std::unique_ptr<crossaver::Writer> inner_;
 };
 
-transaver::Status clear(const std::string& root) {
-    auto names = transaver::fsutil::list(root);
+crossaver::Status clear(const std::string& root) {
+    auto names = crossaver::fsutil::list(root);
     if (!names.ok()) return names.error();
-    for (const auto& n : *names) TSV_TRY(transaver::fsutil::remove_all(transaver::fsutil::join(root, n)));
-    return transaver::ok();
+    for (const auto& n : *names) CXS_TRY(crossaver::fsutil::remove_all(crossaver::fsutil::join(root, n)));
+    return crossaver::ok();
 }
 
 }  // namespace
@@ -64,7 +64,7 @@ std::string user_id(AccountUid uid) {
     return buf;
 }
 
-transaver::Result<std::vector<User>> list_users() {
+crossaver::Result<std::vector<User>> list_users() {
     AccountUid uids[ACC_USER_LIST_SIZE];
     s32 count = 0;
     ::Result rc = accountListAllUsers(uids, ACC_USER_LIST_SIZE, &count);
@@ -101,7 +101,7 @@ bool game_info(u64 app_id, std::string* title, std::string* version) {
     return true;
 }
 
-transaver::Result<std::vector<Game>> list_games() {
+crossaver::Result<std::vector<Game>> list_games() {
     FsSaveDataInfoReader reader;
     ::Result rc = fsOpenSaveDataInfoReader(&reader, FsSaveDataSpaceId_User);
     if (R_FAILED(rc)) return fail("can't list saves: " + hex_result(rc));
@@ -136,7 +136,7 @@ transaver::Result<std::vector<Game>> list_games() {
     return games;
 }
 
-transaver::Status SaveStore::mount() {
+crossaver::Status SaveStore::mount() {
     if (account_ && !mounted_account_) {
         FsSaveDataAttribute attr{};
         attr.application_id = app_id_;
@@ -159,7 +159,7 @@ transaver::Status SaveStore::mount() {
         if (fsdevMountDevice(kDeviceMount, fs) < 0) return fail("can't mount the device save");
         mounted_device_ = true;
     }
-    return transaver::ok();
+    return crossaver::ok();
 }
 
 void SaveStore::unmount() {
@@ -168,49 +168,49 @@ void SaveStore::unmount() {
     mounted_account_ = mounted_device_ = false;
 }
 
-transaver::Result<std::string> SaveStore::resolve(const std::string& path) const {
-    TSV_TRY(transaver::validate_path(path));
+crossaver::Result<std::string> SaveStore::resolve(const std::string& path) const {
+    CXS_TRY(crossaver::validate_path(path));
     size_t slash = path.find('/');
     std::string area = path.substr(0, slash), rel = path.substr(slash + 1);
-    if (area == transaver::kAreaAccount && account_) return std::string(kAccountRoot) + rel;
-    if (area == transaver::kAreaDevice && device_) return std::string(kDeviceRoot) + rel;
+    if (area == crossaver::kAreaAccount && account_) return std::string(kAccountRoot) + rel;
+    if (area == crossaver::kAreaDevice && device_) return std::string(kDeviceRoot) + rel;
     return fail("this game has no " + area + " save on this console");
 }
 
-transaver::Result<std::vector<transaver::Entry>> SaveStore::scan() {
-    TSV_TRY(mount());
-    std::vector<transaver::Entry> out;
-    if (account_) TSV_TRY(transaver::fsutil::hash_tree(kAccountRoot, transaver::kAreaAccount, out));
-    if (device_) TSV_TRY(transaver::fsutil::hash_tree(kDeviceRoot, transaver::kAreaDevice, out));
+crossaver::Result<std::vector<crossaver::Entry>> SaveStore::scan() {
+    CXS_TRY(mount());
+    std::vector<crossaver::Entry> out;
+    if (account_) CXS_TRY(crossaver::fsutil::hash_tree(kAccountRoot, crossaver::kAreaAccount, out));
+    if (device_) CXS_TRY(crossaver::fsutil::hash_tree(kDeviceRoot, crossaver::kAreaDevice, out));
     return out;
 }
 
-transaver::Result<std::unique_ptr<transaver::Reader>> SaveStore::open(const std::string& path) {
-    TSV_TRY(mount());
+crossaver::Result<std::unique_ptr<crossaver::Reader>> SaveStore::open(const std::string& path) {
+    CXS_TRY(mount());
     auto p = resolve(path);
     if (!p.ok()) return p.error();
-    return transaver::fsutil::open_reader(*p);
+    return crossaver::fsutil::open_reader(*p);
 }
 
-transaver::Status SaveStore::begin_replace() {
-    TSV_TRY(mount());
+crossaver::Status SaveStore::begin_replace() {
+    CXS_TRY(mount());
     // Deleting inside the journal is invisible until commit.
-    if (account_) TSV_TRY(clear(kAccountRoot));
-    if (device_) TSV_TRY(clear(kDeviceRoot));
+    if (account_) CXS_TRY(clear(kAccountRoot));
+    if (device_) CXS_TRY(clear(kDeviceRoot));
     replacing_ = true;
-    return transaver::ok();
+    return crossaver::ok();
 }
 
-transaver::Result<std::unique_ptr<transaver::Writer>> SaveStore::create(const std::string& path, uint64_t) {
+crossaver::Result<std::unique_ptr<crossaver::Writer>> SaveStore::create(const std::string& path, uint64_t) {
     if (!replacing_) return fail("create outside a replace");
     auto p = resolve(path);
     if (!p.ok()) return p.error();
-    auto w = transaver::fsutil::create_writer(*p);
+    auto w = crossaver::fsutil::create_writer(*p);
     if (!w.ok()) return w.error();
-    return std::unique_ptr<transaver::Writer>(new JournalWriter(std::move(*w)));
+    return std::unique_ptr<crossaver::Writer>(new JournalWriter(std::move(*w)));
 }
 
-transaver::Status SaveStore::commit_replace() {
+crossaver::Status SaveStore::commit_replace() {
     if (!replacing_) return fail("commit outside a replace");
     if (account_) {
         ::Result rc = fsdevCommitDevice(kAccountMount);
@@ -223,7 +223,7 @@ transaver::Status SaveStore::commit_replace() {
                         (account_ ? "; the account save was already written, so sync again" : ""));
     }
     replacing_ = false;
-    return transaver::ok();
+    return crossaver::ok();
 }
 
 void SaveStore::abort_replace() {

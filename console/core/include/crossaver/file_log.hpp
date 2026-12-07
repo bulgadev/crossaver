@@ -5,9 +5,9 @@
 #include <cstdio>
 #include <string>
 
-#include "transaver/platform.hpp"
+#include "crossaver/platform.hpp"
 
-namespace transaver {
+namespace crossaver {
 
 class FileLog : public Log {
 public:
@@ -24,4 +24,4 @@ private:
     std::FILE* f_ = nullptr;
 };
 
-}  // namespace transaver
+}  // namespace crossaver

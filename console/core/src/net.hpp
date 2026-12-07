@@ -6,9 +6,9 @@
 #include <memory>
 #include <string>
 
-#include "transaver/http.hpp"
+#include "crossaver/http.hpp"
 
-namespace transaver::net {
+namespace crossaver::net {
 
 // Waits until fd can be read (or written).
 Status wait_ready(int fd, bool for_write, int timeout_s);
@@ -37,10 +37,10 @@ public:
 
 std::unique_ptr<Conn> plain(Socket& sock);
 
-#ifdef TSV_TLS
+#ifdef CXS_TLS
 // Runs the TLS handshake on sock, checking the server's certificate
 // against the built-in authorities and opts.extra_ca_pem, for host.
 Result<std::unique_ptr<Conn>> tls(Socket& sock, const std::string& host, const TlsOptions& opts);
 #endif
 
-}  // namespace transaver::net
+}  // namespace crossaver::net

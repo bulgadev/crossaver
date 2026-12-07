@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bulgadev/transaver/internal/agent"
-	"github.com/bulgadev/transaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/agent"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 func result(game, action string, err error) agent.Result {

@@ -33,7 +33,7 @@ func Enable(e Entry) error {
 	}
 	content := "[Desktop Entry]\n" +
 		"Type=Application\n" +
-		"Name=transaver\n" +
+		"Name=crossaver\n" +
 		"Comment=Keeps emulator saves in sync\n" +
 		"Exec=" + strings.Join(exec, " ") + "\n" +
 		"Terminal=false\n" +

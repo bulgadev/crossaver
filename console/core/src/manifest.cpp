@@ -1,10 +1,10 @@
-#include "transaver/manifest.hpp"
+#include "crossaver/manifest.hpp"
 
 #include <algorithm>
 
-#include "transaver/sha256.hpp"
+#include "crossaver/sha256.hpp"
 
-namespace transaver {
+namespace crossaver {
 namespace {
 
 constexpr size_t kMaxEntries = 10000;
@@ -78,7 +78,7 @@ Result<Manifest> Manifest::make(std::vector<Entry> entries) {
     std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return a.path < b.path; });
     for (size_t i = 0; i < entries.size(); i++) {
         const Entry& e = entries[i];
-        TSV_TRY(validate_path(e.path));
+        CXS_TRY(validate_path(e.path));
         if (e.size > kMaxFileSize) return fail("manifest: file too large: " + e.path);
         if (!is_hash(e.sha256)) return fail("manifest: bad sha256 for " + e.path);
         if (i > 0 && entries[i - 1].path == e.path) return fail("manifest: duplicate path " + e.path);
@@ -130,4 +130,4 @@ json::Value Manifest::to_json() const {
     return arr;
 }
 
-}  // namespace transaver
+}  // namespace crossaver
