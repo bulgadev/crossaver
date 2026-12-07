@@ -75,9 +75,10 @@ computer to a server, and linking turns on start at login
 
 ## Signing
 
-The PC downloads aren't code-signed yet. What that costs is in
-[research/desktop.md](research/desktop.md#signing-and-installing). Until
-then:
+The PC downloads aren't code-signed, and that isn't planned for now: it
+costs money every year (see
+[research/desktop.md](research/desktop.md#signing-and-installing)). So
+each OS asks once:
 
 - **Windows**: SmartScreen shows "Windows protected your PC" on the
   installer; More info, then Run anyway. Signing alone doesn't end this:
@@ -94,7 +95,6 @@ proves the file matches what CI built, but not who built it.
 
 ## Not done yet
 
-- Signing and notarization, as above.
 - Updates: a new version is a new download. The tray doesn't check for
   one.
 - Windows notifications: a toast needs an app identity, which the
