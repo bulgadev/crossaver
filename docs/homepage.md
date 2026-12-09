@@ -87,8 +87,10 @@ Pages link stylesheets and scripts through `staticURL`
 (`internal/server/static.go`), which adds a hash of the file, such as
 `home.css?v=6b3020e25657`. Those URLs are kept for a year, and a
 changed file gets a new one. Anything linked without the hash, mainly
-pictures, is kept for an hour. Link any new stylesheet or script
-through `staticURL` too.
+pictures, is sent with an hour, which Cloudflare raises to its four
+hours on the public server. So a changed picture should get a new file
+name, and any new stylesheet or script should be linked through
+`staticURL`.
 
 ## The screenshot
 
