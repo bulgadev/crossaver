@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -44,8 +43,7 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	p.keys = keys
 	// Go doesn't know this one, and browsers want it labelled.
 	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
-	static, _ := fs.Sub(staticFiles, "static")
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.Handle("GET /static/", serveStatic())
 
 	mux.HandleFunc("GET /setup", p.setupForm)
 	mux.HandleFunc("POST /setup", p.setup)

@@ -393,3 +393,12 @@ func osName(key string) string {
 	}
 	return "Linux"
 }
+
+// artHeight is the height of a card's picture, also set in the HTML so the
+// picture keeps its size before the stylesheet loads.
+func artHeight(key string) string {
+	if key == "windows" {
+		return "56"
+	}
+	return "72"
+}

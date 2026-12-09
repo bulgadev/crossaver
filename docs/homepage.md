@@ -75,6 +75,20 @@ whale (`docker.svg`, from Simple Icons). Apple and Nintendo are quick to
 act against their marks, especially near homebrew, so macOS, the Switch
 and the Wii U get plain line drawings of the hardware instead
 (`mac.svg`, `switch.svg`, `wiiu.svg`).
+Each card picture has its height in the HTML as well as in the
+stylesheet, so it stays small if the stylesheet doesn't load.
+
+## Caching
+
+Cloudflare tells browsers to keep anything without a `Cache-Control`
+for four hours, which once left a visitor with the old `home.css` and
+giant pictures. So the server sets it on everything under `/static/`.
+Pages link stylesheets and scripts through `staticURL`
+(`internal/server/static.go`), which adds a hash of the file, such as
+`home.css?v=6b3020e25657`. Those URLs are kept for a year, and a
+changed file gets a new one. Anything linked without the hash, mainly
+pictures, is kept for an hour. Link any new stylesheet or script
+through `staticURL` too.
 
 ## The screenshot
 

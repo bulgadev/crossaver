@@ -383,3 +383,28 @@ func visibleText(page string) string {
 	page = tag.ReplaceAllString(page, " ")
 	return html.UnescapeString(strings.Join(strings.Fields(page), " "))
 }
+
+// A browser that kept an old stylesheet showed the downloads page with giant
+// pictures, so stylesheets and scripts are linked by a hash of their contents.
+func TestStaticFilesAreVersioned(t *testing.T) {
+	s, _ := downloadsSite(t, allLocal...)
+	s.setUp("me@example.com")
+	_, body := s.get(s.browser(), "/download")
+	css := staticURL("home/home.css")
+	if !strings.Contains(css, "?v=") || !strings.Contains(body, `href="`+css+`"`) {
+		t.Fatalf("the page doesn't link %s", css)
+	}
+	if !strings.Contains(body, `height="72"`) {
+		t.Fatal("card pictures have no height of their own")
+	}
+	for url, want := range map[string]string{
+		css:                     "public, max-age=31536000, immutable",
+		"/static/home/home.css": "public, max-age=3600",
+		"/static/home/tux.svg":  "public, max-age=3600",
+	} {
+		resp, _ := s.get(s.browser(), url)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != want {
+			t.Errorf("%s: %d, Cache-Control %q, want %q", url, resp.StatusCode, resp.Header.Get("Cache-Control"), want)
+		}
+	}
+}
