@@ -21,6 +21,7 @@ go build -o crossaver-server ./cmd/crossaver-server
 | | `CROSSAVER_REGISTRATION` | `closed`. `open` lets anyone with an email address make an account, and needs email or a sign-in provider set up. |
 | | `CROSSAVER_GOOGLE_CLIENT_ID`, `CROSSAVER_GOOGLE_CLIENT_SECRET` | none. Both set turns on "Continue with Google". See below. |
 | | `CROSSAVER_GITHUB_CLIENT_ID`, `CROSSAVER_GITHUB_CLIENT_SECRET` | none. Both set turns on "Continue with GitHub". |
+| `-homepage` | `CROSSAVER_HOMEPAGE` | off. On, signed-out visitors get the project's homepage at `/`, and `/download` lists the latest release ([homepage.md](homepage.md)). For the public server. |
 | `-debug` | `CROSSAVER_DEBUG` | off (logs every request when on) |
 
 Or with Docker, using the `Dockerfile` at the root of the repository:

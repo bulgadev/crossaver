@@ -30,6 +30,10 @@ type Config struct {
 	// Providers are the sign-in providers configured, such as Google and
 	// GitHub. Their callbacks are under BaseURL, which must be set.
 	Providers []*OAuthProvider
+	// Homepage shows signed-out visitors a page about crossaver at /, and
+	// adds /download, which lists the latest release's files. It's for the
+	// public server; off, / sends everyone to sign-in.
+	Homepage bool
 }
 
 // Handler returns the server's full HTTP handler: the device API, the

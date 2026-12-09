@@ -31,7 +31,8 @@ var staticFiles embed.FS
 
 type panel struct {
 	Config
-	keys *passkeys // nil when passkeys can't work at BaseURL
+	keys     *passkeys // nil when passkeys can't work at BaseURL
+	releases *releases // nil without the homepage
 }
 
 func registerPanel(mux *http.ServeMux, cfg Config) {
@@ -68,7 +69,11 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.Handle("POST /passkeys", p.signedIn(p.addPasskey))
 	mux.Handle("POST /passkeys/{id}/remove", p.signedIn(p.removePasskey))
 
-	mux.Handle("GET /{$}", p.signedIn(p.games))
+	if cfg.Homepage {
+		registerHome(mux, p)
+	} else {
+		mux.Handle("GET /{$}", p.signedIn(p.games))
+	}
 	mux.Handle("GET /link", p.signedIn(p.linkForm))
 	mux.Handle("POST /link", p.signedIn(p.link))
 	mux.Handle("GET /games/{id}", p.signedIn(p.game))

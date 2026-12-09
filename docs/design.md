@@ -1,5 +1,8 @@
 # Panel design
 
+The homepage and the downloads page have their own rules on top of
+these, in [homepage.md](homepage.md).
+
 The rules every panel screen follows. The reasons are in
 [research/ux.md](research/ux.md) and
 [research/clarity.md](research/clarity.md). The look is "plain utility":

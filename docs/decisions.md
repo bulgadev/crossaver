@@ -46,7 +46,8 @@ test. No gRPC or WebSockets: TLS and memory are tight on both consoles.
 
 The public instance at crossaver.bulgaaw.com runs the same server as a
 home install, with different settings. There's no hosted-only code
-path, so self-hosters get everything.
+path, so self-hosters get everything. Even the homepage is a setting
+([homepage.md](homepage.md)).
 
 ## No passwords
 

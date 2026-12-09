@@ -40,6 +40,8 @@
   components. Read it before changing a panel screen.
 - [releasing.md](releasing.md): cutting a release, the packages, and
   signing.
+- [homepage.md](homepage.md): the public server's homepage and
+  downloads page, and the rules for their words.
 
 ## Research
 

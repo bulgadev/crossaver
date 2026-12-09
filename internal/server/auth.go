@@ -56,16 +56,12 @@ func (p *panel) signedIn(next func(http.ResponseWriter, *http.Request, store.Acc
 			http.Redirect(w, r, "/setup", http.StatusSeeOther)
 			return
 		}
-		var a store.Account
-		c, err := r.Cookie(sessionCookie)
-		if err == nil {
-			a, err = p.Store.SessionAccount(ctx, c.Value)
-		}
+		a, ok, err := p.session(r)
 		if err != nil {
-			if !errors.Is(err, http.ErrNoCookie) && !errors.Is(err, store.ErrNotFound) {
-				p.fail(w, r, err)
-				return
-			}
+			p.fail(w, r, err)
+			return
+		}
+		if !ok {
 			next := "/"
 			if r.Method == http.MethodGet {
 				next = r.URL.RequestURI()
@@ -80,6 +76,19 @@ func (p *panel) signedIn(next func(http.ResponseWriter, *http.Request, store.Acc
 		r = withLocation(r.WithContext(context.WithValue(ctx, accountKey{}, a)))
 		next(w, r, a)
 	})
+}
+
+// session is the account signed in on r, if any.
+func (p *panel) session(r *http.Request) (store.Account, bool, error) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return store.Account{}, false, nil
+	}
+	a, err := p.Store.SessionAccount(r.Context(), c.Value)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.Account{}, false, nil
+	}
+	return a, err == nil, err
 }
 
 type accountKey struct{}

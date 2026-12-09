@@ -1,0 +1,88 @@
+/* The public pages (homepage, downloads), on top of style.css for the
+   tokens, fonts and buttons. Rules in docs/homepage.md. */
+
+body.site { font-size: 16px; line-height: 1.6; display: flex; flex-direction: column; min-height: 100vh; }
+
+/* The band keeps the light accent in both schemes: white on #1f5fd6 is
+   5.7:1. */
+.band {
+  background: #1f5fd6;
+  color: #fff;
+  border-bottom: 1px solid #184db0;
+  padding: 28px 16px 0;
+  text-align: center;
+}
+.band .logo {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 8px;
+  color: #fff; font-weight: 600; font-size: 20px; letter-spacing: -0.01em;
+}
+.band .logo:hover { text-decoration: none; }
+.band nav {
+  flex-direction: row; justify-content: center; flex-wrap: wrap; gap: 4px 28px;
+  margin-top: 20px; padding-bottom: 14px;
+}
+.band nav a { color: #fff; padding: 6px 2px; border-radius: 0; border-bottom: 2px solid transparent; }
+.band nav a:hover { background: none; text-decoration: none; border-bottom-color: rgba(255, 255, 255, 0.6); }
+.band nav a[aria-current] { background: none; box-shadow: none; font-weight: 400; border-bottom-color: #fff; }
+.band :focus-visible { outline-color: #fff; }
+
+body.site main { max-width: 1040px; margin: 0 auto; padding: 56px 24px 40px; }
+
+.hero { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
+.hero h1 { font-size: 34px; line-height: 1.2; letter-spacing: -0.015em; margin-bottom: 20px; }
+.hero p { margin-bottom: 16px; }
+.hero .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.hero .actions .button { min-height: 44px; padding: 0 20px; font-size: 15px; }
+
+.shot { margin: 0; }
+.shot img {
+  display: block; width: 100%; height: auto;
+  border: 1px solid var(--line); border-radius: var(--radius-lg);
+}
+
+.works { max-width: 1040px; margin: 0 auto; padding: 8px 24px 56px; width: 100%; }
+.works h2, .downloads h2 { font-size: 20px; margin-bottom: 12px; }
+.works table, .downloads table { border: 1px solid var(--line); border-radius: var(--radius-lg); border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.works td, .downloads td { vertical-align: top; padding: 10px 14px; height: auto; }
+.works tr:last-child td, .downloads tr:last-child td { border-bottom: 0; }
+.works th { padding: 8px 14px; }
+.works td:first-child { font-weight: 600; width: 30%; }
+
+.downloads { width: 100%; }
+.downloads h1 { margin-bottom: 8px; }
+.downloads > p { margin-bottom: 32px; }
+.downloads section { margin-bottom: 36px; }
+.downloads td:first-child { width: 34%; }
+.downloads td a { font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
+.downloads td.size { text-align: right; white-space: nowrap; color: var(--text-2); width: 1%; }
+.downloads .note { color: var(--text-2); margin: 10px 0 0; }
+.downloads pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.downloads pre + .note { margin: 10px 0 14px; }
+
+.foot {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding: 20px 16px 28px;
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 28px;
+  font-size: 14px;
+}
+.foot a { color: var(--text-2); }
+
+@media (max-width: 720px) {
+  body.site main { padding: 32px 16px 24px; }
+  .hero { grid-template-columns: 1fr; gap: 32px; }
+  .hero h1 { font-size: 28px; }
+  .works { padding: 8px 16px 40px; }
+  /* Each row becomes a block: device, then what to install, then state. */
+  .works thead { display: none; }
+  .works tr, .works td { display: block; width: auto !important; }
+  .works td { border-bottom: 0; padding: 2px 14px; }
+  .works td:first-child { padding-top: 12px; }
+  .works td:last-child { padding-bottom: 12px; color: var(--text-2); border-bottom: 1px solid var(--line); }
+  .works tr:last-child td:last-child { border-bottom: 0; }
+  .downloads tr, .downloads td { display: block; width: auto !important; text-align: left !important; }
+  .downloads td { border-bottom: 0; padding: 2px 14px; }
+  .downloads td:first-child { padding-top: 10px; font-weight: 600; }
+  .downloads td:last-child { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .downloads tr:last-child td:last-child { border-bottom: 0; }
+}

@@ -1,0 +1,225 @@
+package server
+
+// The public pages: the homepage and the downloads page. They're shown
+// only by a server with the homepage on. The rules for their words are in
+// docs/homepage.md, and words_test.go checks the worst of them.
+
+const (
+	homeTitle       = "crossaver · Switch and Wii U save sync with Eden, Ryujinx and Cemu"
+	homeDescription = "Sync game saves between a Nintendo Switch or Wii U and the emulators on your PC. Free and open source, on our server or your own."
+	docsURL         = repoURL + "/blob/main/docs/README.md"
+	selfHostURL     = repoURL + "/blob/main/docs/server.md"
+)
+
+templ sitePage(s siteInfo, title, description, path string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ title }</title>
+			<meta name="description" content={ description }/>
+			<meta property="og:type" content="website"/>
+			<meta property="og:site_name" content="crossaver"/>
+			<meta property="og:title" content={ title }/>
+			<meta property="og:description" content={ description }/>
+			if s.BaseURL != "" {
+				<link rel="canonical" href={ s.BaseURL + path }/>
+				<meta property="og:url" content={ s.BaseURL + path }/>
+				<meta property="og:image" content={ s.BaseURL + "/static/home/card.png" }/>
+				<meta name="twitter:card" content="summary_large_image"/>
+			}
+			<link rel="stylesheet" href="/static/style.css"/>
+			<link rel="stylesheet" href="/static/home/home.css"/>
+			<link rel="icon" href="/static/icon.svg" type="image/svg+xml"/>
+			<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"/>
+			<meta name="theme-color" content="#1f5fd6"/>
+		</head>
+		<body class="site">
+			<header class="band">
+				<a class="logo" href="/">
+					<img src="/static/home/icon-white.svg" alt="" width="64" height="64"/>
+					<span>crossaver</span>
+				</a>
+				<nav aria-label="Site">
+					<a href="/download" aria-current?={ path == "/download" }>Downloads</a>
+					<a href={ templ.SafeURL(docsURL) }>Docs</a>
+					<a href={ templ.SafeURL(repoURL) }>GitHub</a>
+					<a href="/login">Sign in</a>
+				</nav>
+			</header>
+			{ children... }
+			<footer class="foot">
+				<a href={ templ.SafeURL(repoURL + "/blob/main/LICENSE") }>Apache License 2.0</a>
+				<a href={ templ.SafeURL(repoURL) }>Source on GitHub</a>
+				<a href={ templ.SafeURL(selfHostURL) }>Run your own server</a>
+			</footer>
+		</body>
+	</html>
+}
+
+templ homePage(s siteInfo) {
+	@sitePage(s, homeTitle, homeDescription, "/") {
+		<main class="hero">
+			<div class="about">
+				<h1>Switch and Wii U saves, synced with your emulators</h1>
+				<p>
+					Play a game on your Switch, keep going in Eden on your PC, then
+					finish it on the Switch again. crossaver moves the save each way.
+					On the PC that happens when you close the emulator, and on the
+					Switch when you open the app and press A.
+				</p>
+				<p>
+					A Switch save and an Eden save are the same files in different
+					folders, so nothing gets converted. The same goes for a Wii U save
+					and a Cemu one.
+				</p>
+				<p>
+					When two devices both played since their last sync, crossaver asks
+					which save to keep. The other one stays in the history, and you can
+					go back to it later.
+				</p>
+				if s.Registration {
+					<p>
+						crossaver is free and open source. Make an account on this
+						server, or run your own with one Docker command.
+					</p>
+					<div class="actions">
+						<a class="button primary" href="/login">Create an account</a>
+						<a class="button" href="/download">Downloads</a>
+					</div>
+				} else {
+					<p>
+						crossaver is free and open source. Run your own server with one
+						Docker command, or use this one when sign-ups open.
+					</p>
+					<div class="actions">
+						<a class="button primary" href="/download">Downloads</a>
+						<a class="button" href={ templ.SafeURL(selfHostURL) }>Run your own server</a>
+					</div>
+				}
+			</div>
+			<figure class="shot">
+				<a href="/static/home/panel.png">
+					<img
+						src="/static/home/panel.png"
+						width="1120"
+						height="1072"
+						alt="The crossaver panel asking which Super Mario Bros. Wonder save to keep, after a Switch and a Steam Deck both played it"
+					/>
+				</a>
+			</figure>
+		</main>
+		<section class="works">
+			<h2>Works with</h2>
+			<table>
+				<thead>
+					<tr><th>Device</th><th>What you install</th><th>State</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td>Eden, Citron, Sudachi, yuzu, Ryujinx and Cemu</td>
+						<td>crossaver for Windows, macOS or Linux</td>
+						<td>Works in tests. Needs more real-world use.</td>
+					</tr>
+					<tr>
+						<td>Nintendo Switch</td>
+						<td>crossaver.nro, opened from the Homebrew Menu</td>
+						<td>Builds. Not tried on a console yet.</td>
+					</tr>
+					<tr>
+						<td>Wii U</td>
+						<td>crossaver.wps, an Aroma plugin</td>
+						<td>Builds. Not tried on a console yet, and only works with your own server for now.</td>
+					</tr>
+					<tr>
+						<td>Any browser</td>
+						<td>Nothing. Upload a save from JKSV or SaveMii, or download one for them.</td>
+						<td>Works.</td>
+					</tr>
+				</tbody>
+			</table>
+		</section>
+	}
+}
+
+templ downloadsPage(s siteInfo, d downloads) {
+	@sitePage(s, "Downloads · crossaver", "Download crossaver for Windows, macOS, Linux, the Nintendo Switch and the Wii U.", "/download") {
+		<main class="downloads">
+			<h1>Downloads</h1>
+			if d.Failed {
+				<p>
+					GitHub couldn't be reached just now. The files are on the
+					<a href={ templ.SafeURL(repoURL + "/releases") }>releases page</a>.
+				</p>
+			} else if d.Missing {
+				<p>
+					There's no release yet. The source is on <a href={ templ.SafeURL(repoURL) }>GitHub</a>.
+				</p>
+			} else {
+				<p class="muted">
+					Version { d.Version }, released { releaseDate(d.Published) }.
+					<a href={ templ.SafeURL(d.URL) }>What changed</a>
+					if d.Sums != "" {
+						· <a href={ templ.SafeURL(d.Sums) }>SHA256SUMS</a>
+					}
+				</p>
+				for _, pl := range d.Platforms {
+					<section>
+						<h2>{ pl.Name }</h2>
+						if pl.Name == "Server" {
+							<pre>docker run -d --name crossaver -p 8420:8420 -v crossaver-data:/data ghcr.io/bulgadev/crossaver-server</pre>
+							<p class="note">
+								Then <code>docker logs crossaver</code> prints a link that creates
+								your account. The settings are in
+								<a href={ templ.SafeURL(selfHostURL) }>docs/server.md</a>. Without
+								Docker, use one of these.
+							</p>
+						}
+						if len(pl.Files) > 0 {
+							<table class="files">
+								<tbody>
+									for _, f := range pl.Files {
+										<tr>
+											<td>{ f.What }</td>
+											<td><a href={ templ.SafeURL(f.URL) }>{ f.Name }</a></td>
+											<td class="size">{ size(f.Size) }</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						}
+						@platformNote(pl.Name)
+					</section>
+				}
+			}
+		</main>
+	}
+}
+
+templ platformNote(name string) {
+	switch name {
+		case "Windows":
+			<p class="note">
+				It isn't code-signed, so Windows asks before the first start.
+				Choose More info, then Run anyway.
+			</p>
+		case "macOS":
+			<p class="note">
+				It isn't code-signed, so macOS refuses it the first time. Then open
+				System Settings, go to Privacy &amp; Security, and choose Open Anyway
+				next to the message about crossaver.
+			</p>
+		case "Nintendo Switch":
+			<p class="note">
+				Copy it to <code>/switch/</code> on the SD card and open it from the
+				Homebrew Menu.
+			</p>
+		case "Wii U":
+			<p class="note">
+				Copy it to <code>sd:/wiiu/environments/aroma/plugins/</code>. It only
+				speaks plain HTTP for now, so it needs your own server on your home
+				network.
+			</p>
+	}
+}
