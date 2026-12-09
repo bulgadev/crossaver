@@ -43,6 +43,14 @@ func TestLinkPage(t *testing.T) {
 	}
 	origin := "http://" + p.addr
 
+	// A browser posts the form with "Origin: null" when the page's
+	// referrer policy is no-referrer, so the guard would refuse it.
+	if resp, err := http.Get(page); err != nil {
+		t.Fatal(err)
+	} else if rp := resp.Header.Get("Referrer-Policy"); rp != "same-origin" {
+		t.Errorf("Referrer-Policy %q: the form needs same-origin to be sent with its Origin", rp)
+	}
+
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	post := func(target, origin, host, server string) (*http.Response, string) {
 		t.Helper()

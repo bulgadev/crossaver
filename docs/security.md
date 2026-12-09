@@ -168,8 +168,11 @@ of its choosing, and then receive its saves, so it has three locks:
   some website).
 
 It also sends a strict Content-Security-Policy, refuses framing, and
-stops once the computer is linked. `internal/linkpage` has the code and a
-test for each lock.
+stops once the computer is linked. Its referrer policy is `same-origin`,
+which keeps the secret path from other sites. `no-referrer` would too,
+but under it browsers post the form with `Origin: null`, and the lock
+above refuses it. `internal/linkpage` has the code and a test for each
+lock.
 
 ## Paths
 
