@@ -1,7 +1,7 @@
 // Command crossaver is the PC agent: it pairs with a server, finds emulator
 // saves, and keeps them in sync.
 //
-//	crossaver pair <server-url> [-name NAME]
+//	crossaver pair [server-url] [-name NAME]
 //	crossaver detect
 //	crossaver sync
 //	crossaver run
@@ -30,7 +30,8 @@ var version = "dev"
 const usage = `crossaver keeps emulator saves in sync with a crossaver server.
 
 Usage:
-  crossaver pair <server-url> [-name NAME]   pair this computer with a server
+  crossaver pair [server-url] [-name NAME]   link this computer (to crossaver.bulgaaw.com
+                                             unless you give your own server)
   crossaver detect                           list emulators, profiles and saves found
   crossaver sync                             sync once and print what happened
   crossaver run                              keep syncing (run this as a service)
@@ -114,13 +115,17 @@ func interactive() bool {
 }
 
 func pair(ctx context.Context, cfg *agent.Config, args []string, name string) error {
-	if len(args) != 1 {
-		return errors.New("usage: crossaver pair <server-url> [-name NAME]")
+	if len(args) > 1 {
+		return errors.New("usage: crossaver pair [server-url] [-name NAME]")
+	}
+	server := cfg.ServerURL()
+	if len(args) == 1 {
+		server = args[0]
 	}
 	if name == "" {
 		name, _ = os.Hostname()
 	}
-	token, err := client.Pair(ctx, args[0], name, "agent", func(start protocol.PairResponse) {
+	token, err := client.Pair(ctx, server, name, "agent", func(start protocol.PairResponse) {
 		if start.LinkURL == "" { // a server from before link URLs
 			fmt.Printf("\nOpen the crossaver panel and approve this code:\n\n    %s\n\nWaiting...\n", start.Code)
 			return
@@ -136,7 +141,7 @@ func pair(ctx context.Context, cfg *agent.Config, args []string, name string) er
 	if err != nil {
 		return err
 	}
-	cfg.Server, cfg.Token = args[0], token
+	cfg.Server, cfg.Token = server, token
 	if err := cfg.Save(); err != nil {
 		return err
 	}

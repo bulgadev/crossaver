@@ -21,6 +21,19 @@ type Config struct {
 	path      string
 }
 
+// DefaultServer is the hosted crossaver, which a computer links to unless
+// its config names another server (self-hosting).
+const DefaultServer = "https://crossaver.bulgaaw.com"
+
+// ServerURL is the server to link to: the configured one, or the hosted
+// one.
+func (c *Config) ServerURL() string {
+	if c.Server != "" {
+		return c.Server
+	}
+	return DefaultServer
+}
+
 // EmulatorEntry points the agent at one emulator.
 type EmulatorEntry struct {
 	Type string `json:"type"` // eden, citron, sudachi, yuzu, ryujinx, cemu

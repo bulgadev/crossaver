@@ -73,11 +73,12 @@ later without setting up email, run
 settings are in [docs/server.md](docs/server.md).
 
 **PC**, next to your emulators: install the Windows setup, the macOS
-`.dmg` or the Linux `.deb` (or tarball), and start crossaver. It opens a
-page asking for your server's address, then the panel's link page:
-approve, and it syncs from then on, starting when you log in. Then, on
+`.dmg` or the Linux `.deb` (or tarball), and start crossaver. It opens
+the panel's link page at crossaver.bulgaaw.com: approve, and it syncs
+from then on, starting when you log in. To use your own server, choose
+**Use your own server…** in its tray menu before linking. Then, on
 the panel's Devices page, choose which player each emulator profile
-belongs to. On a machine without a desktop, use `crossaver pair <server>`
+belongs to. On a machine without a desktop, use `crossaver pair [server]`
 and `crossaver run` instead ([docs/pc-agent.md](docs/pc-agent.md)).
 
 The PC downloads aren't code-signed yet, so the first start asks:
@@ -92,8 +93,8 @@ Check a download against `SHA256SUMS` on the releases page if you want to
 be sure it's ours ([docs/releasing.md](docs/releasing.md#signing)).
 
 **Switch.** Copy `crossaver.nro` to `/switch/` on the SD card. Open it from
-the Homebrew Menu, type the server address, and approve the code at
-`<server>/link`. See
+the Homebrew Menu and press A to link to crossaver.bulgaaw.com, or Y to
+type your own server's address. Then approve the code at `<server>/link`. See
 [docs/switch-app.md](docs/switch-app.md).
 
 **Wii U.** Copy `crossaver.wps` to

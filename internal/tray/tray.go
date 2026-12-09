@@ -18,13 +18,15 @@ import (
 // Options is what the tray needs.
 type Options struct {
 	// Agent syncs. Nil when the computer isn't linked yet: the tray then
-	// offers Link this computer, and waits for an agent on Linked.
-	Agent    *agent.Agent
-	Link     func()              // opens the page that links this computer
-	Linked   <-chan *agent.Agent // delivers the agent once linked
-	Interval time.Duration
-	PanelURL func() string // opened by Open the panel
-	Log      *slog.Logger
+	// calls Link straight away, offers it again in the menu, and waits
+	// for an agent on Linked.
+	Agent     *agent.Agent
+	Link      func() error        // opens the server's page that links this computer
+	OwnServer func()              // opens a page that links to another server
+	Linked    <-chan *agent.Agent // delivers the agent once linked
+	Interval  time.Duration
+	PanelURL  func() string // opened by Open the panel
+	Log       *slog.Logger
 	// OpenURL opens a link in the browser.
 	OpenURL func(string) error
 	// StartEntry is what Start at login runs.
@@ -60,6 +62,7 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 	status := systray.AddMenuItem("Starting…", "")
 	status.Disable()
 	link := systray.AddMenuItem("Link this computer…", "")
+	own := systray.AddMenuItem("Use your own server…", "")
 	systray.AddSeparator()
 	syncNow := systray.AddMenuItem("Sync now", "")
 	pause := systray.AddMenuItemCheckbox("Pause syncing", "", false)
@@ -109,6 +112,7 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 			}
 		}
 		link.Hide()
+		own.Hide()
 		if on, _ := autostart.Enabled(); on {
 			atLogin.Check()
 		}
@@ -123,6 +127,20 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 			}
 		}()
 	}
+	// tryLink runs Link without holding up the menu, and says so in the
+	// status line when the server can't be reached.
+	tryLink := func() {
+		go func() {
+			if err := o.Link(); err != nil {
+				o.Log.Warn("link", "error", err)
+				status.SetTitle("Can't reach the server")
+				systray.SetTooltip("crossaver: can't reach the server")
+				return
+			}
+			status.SetTitle("Not linked to a server")
+			systray.SetTooltip("crossaver: not linked to a server")
+		}()
+	}
 	if o.Agent != nil {
 		start(o.Agent)
 	} else {
@@ -131,6 +149,10 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 		syncNow.Hide()
 		pause.Hide()
 		panel.Hide()
+		if o.OwnServer == nil {
+			own.Hide()
+		}
+		tryLink()
 	}
 
 	open := func() {
@@ -158,7 +180,9 @@ func ready(ctx context.Context, cancel func(), o Options, agentDone *sync.WaitGr
 					show()
 				}
 			case <-link.ClickedCh:
-				o.Link()
+				tryLink()
+			case <-own.ClickedCh:
+				o.OwnServer()
 			case <-status.ClickedCh:
 				open()
 			case <-panel.ClickedCh:

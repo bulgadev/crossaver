@@ -21,7 +21,8 @@ is for the command line.
 ```sh
 crossaver tray                        # keep syncing, with a tray icon (the usual way)
 crossaver autostart on|off            # start the tray at login
-crossaver pair http://server:8420     # opens the panel's /link page; approve the code
+crossaver pair                        # links to crossaver.bulgaaw.com; approve the code
+crossaver pair http://server:8420     # links to your own server instead
 crossaver detect                      # what it found: emulators, profiles, saves
 crossaver sync                        # one pass, prints each save's action
 crossaver run                         # keep syncing without a tray; for servers
@@ -40,11 +41,20 @@ syncs in the background. Its menu:
 - **Start at login**, a checkbox; the same as `crossaver autostart`.
 - **Quit crossaver**. A pass under way finishes first.
 
-**Not linked yet**, the tray shows "Not linked to a server" and opens a
-page in the browser with one field, the server's address. Submitting it
-starts pairing and sends the browser on to the server's `/link` page, so
-linking is one click for someone signed in. The page is served by the
-agent on `127.0.0.1` only (see [security.md](security.md#the-agents-link-page)).
+**Not linked yet**, the tray shows "Not linked to a server", asks the
+server for a code, and opens the server's `/link` page with the code
+filled in, so linking is one click for someone signed in. The server is
+the hosted one, `https://crossaver.bulgaaw.com`, unless the config names
+another. If it can't be reached, the status line says so, and **Link
+this computer…** tries again.
+
+**Self-hosting.** While the computer isn't linked, the menu also has
+**Use your own server…**. It opens a page with one field, the server's
+address, served by the agent on `127.0.0.1` only (see
+[security.md](security.md#the-agents-link-page)). Submitting it links to
+that server the same way. Setting `"server"` in the config, or running
+`crossaver pair <server>`, does the same without the page.
+
 Once the code is approved, the tray starts syncing by itself, and turns
 on Start at login: a linked computer that stops syncing after a restart
 is the likeliest way this goes wrong. The menu turns it off.
@@ -81,7 +91,7 @@ None of these is a system service: the agent has to run as you, since
 emulator saves are in your home folder. A non-default `-config` is kept
 in the entry. The code is in `internal/autostart`.
 
-`pair` opens your browser at the server's link page with the code filled
+`pair` links to the hosted server, or to the one it's given. It opens your browser at the server's link page with the code filled
 in, so approving is one click once you're signed in. On a machine without
 a desktop (over SSH), it prints the link instead.
 
@@ -91,7 +101,7 @@ reported as `unbound` and left alone.
 
 ## Config
 
-`crossaver pair` writes the config file, mode 0600, to the OS's user
+Linking writes the config file, mode 0600, to the OS's user
 config folder: `~/.config/crossaver/agent.json`,
 `~/Library/Application Support/crossaver/agent.json` or
 `%AppData%\crossaver\agent.json`. `-config PATH` picks another.

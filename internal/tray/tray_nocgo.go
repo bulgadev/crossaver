@@ -14,7 +14,8 @@ import (
 // Options is what the tray needs.
 type Options struct {
 	Agent      *agent.Agent
-	Link       func()
+	Link       func() error
+	OwnServer  func()
 	Linked     <-chan *agent.Agent
 	Interval   time.Duration
 	PanelURL   func() string

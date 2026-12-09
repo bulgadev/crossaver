@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	"github.com/bulgadev/crossaver/internal/agent"
 	"github.com/bulgadev/crossaver/internal/autostart"
@@ -48,16 +49,25 @@ func trayCmd(cfg *agent.Config) error {
 		return tray.Run(o)
 	}
 
-	// Not linked yet: the tray offers a local page to link from, and
-	// opens it straight away the first time.
+	// Not linked yet. The tray links to the configured server, or the
+	// hosted one, straight away. "Use your own server…" opens a local
+	// page that asks for another address.
 	linked := make(chan *agent.Agent, 1)
 	name, _ := os.Hostname()
-	page := &linkpage.Page{Name: name, Linked: func(server, token string) {
+	var mu sync.Mutex
+	done := false
+	onLinked := func(server, token string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if done {
+			return
+		}
 		cfg.Server, cfg.Token = server, token
 		if err := cfg.Save(); err != nil {
 			log.Error("save the config", "error", err)
 			return
 		}
+		done = true
 		log.Info("linked", "server", server)
 		// A linked computer that stops syncing after a restart is the
 		// likeliest way this goes wrong, so linking turns on start at
@@ -74,18 +84,25 @@ func trayCmd(cfg *agent.Config) error {
 			return
 		}
 		linked <- a
-	}}
-	url, err := page.Start(context.Background())
-	if err != nil {
-		return err
 	}
+	l := &linker{server: cfg.ServerURL(), name: name, open: openBrowser, linked: onLinked, log: log}
+	page := &linkpage.Page{Name: name, Linked: onLinked}
+	var pageURL string
 	o.Linked = linked
-	o.Link = func() {
-		if err := openBrowser(url); err != nil {
-			log.Warn("open the link page", "error", err, "url", url)
+	o.Link = l.link
+	o.OwnServer = func() {
+		if pageURL == "" {
+			u, err := page.Start(context.Background())
+			if err != nil {
+				log.Warn("start the link page", "error", err)
+				return
+			}
+			pageURL = u
+		}
+		if err := openBrowser(pageURL); err != nil {
+			log.Warn("open the link page", "error", err, "url", pageURL)
 		}
 	}
-	o.Link()
 	return tray.Run(o)
 }
 

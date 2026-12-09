@@ -156,9 +156,10 @@ after approval, is returned once, and a second poll gets `not_found`.
 
 ## The agent's link page
 
-The tray serves a page on `127.0.0.1` for linking the computer to a
-server. Anything that can post to it can link the computer to a server
-of its choosing, and then receive its saves, so it has three locks:
+For self-hosting, the tray's **Use your own server…** serves a page on
+`127.0.0.1` for linking the computer to another server. Anything that
+can post to it can link the computer to a server of its choosing, and
+then receive its saves, so it has three locks:
 
 - it listens on `127.0.0.1` only, on a random port;
 - its path has 128 random bits in it, so another page on the machine

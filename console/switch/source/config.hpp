@@ -16,6 +16,10 @@ struct Config {
     crossaver::Status save() const;
 };
 
+// The hosted crossaver, which the Switch links to unless someone types
+// their own server's address.
+inline constexpr char kDefaultServer[] = "https://crossaver.bulgaaw.com";
+
 inline constexpr char kConfigDir[] = "sdmc:/config/crossaver";
 
 // What HTTPS trusts besides the built-in authorities: ca.pem in the

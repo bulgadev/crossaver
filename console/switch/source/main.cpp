@@ -143,33 +143,33 @@ private:
         }
     }
 
-    // First run: ask for the server and pair. Returns false to quit.
+    // First run: link to the hosted server, or one the person types.
+    // Returns false to quit.
     bool setup() {
         for (;;) {
+            std::string server = config_.server.empty() ? kDefaultServer : config_.server;
             ui::clear();
             ui::header(std::string("v") + kVersion);
             ui::at(5, 3);
-            std::printf("%sPair this Switch with your crossaver server.%s", ui::color::kBold, ui::color::kReset);
-            const char* steps[] = {
-                "1. Run crossaver-server on a computer on this network.",
-                "2. Press A and type its address, for example http://192.168.1.20:8420",
-                "3. Approve the code this screen shows, in the server's web panel.",
-            };
-            for (int i = 0; i < 3; i++) {
-                ui::at(8 + 2 * i, 5);
-                std::printf("%s", steps[i]);
-            }
-            ui::footer("A enter address   + exit");
+            std::printf("%sLink this Switch to crossaver.%s", ui::color::kBold, ui::color::kReset);
+            ui::at(8, 5);
+            std::printf("Press A, then approve the code on your phone or computer.");
+            ui::at(10, 5);
+            std::printf("%sServer: %s%s", ui::color::kDim, server.c_str(), ui::color::kReset);
+            ui::footer("A link   Y use your own server   + exit");
             ui::present();
 
             u64 k = wait_buttons();
             if (k == 0 || (k & HidNpadButton_Plus)) return false;
-            if (!(k & HidNpadButton_A)) continue;
-
-            std::string url = config_.server.empty() ? "http://" : config_.server;
-            if (!ui::keyboard("crossaver server address", url, &url)) continue;
-            while (!url.empty() && url.back() == '/') url.pop_back();
-            if (pair(url)) return true;
+            if (k & HidNpadButton_Y) {
+                std::string url = config_.server.empty() ? "http://" : config_.server;
+                if (!ui::keyboard("Your crossaver server's address", url, &url)) continue;
+                while (!url.empty() && url.back() == '/') url.pop_back();
+                server = url;
+            } else if (!(k & HidNpadButton_A)) {
+                continue;
+            }
+            if (pair(server)) return true;
         }
     }
 
