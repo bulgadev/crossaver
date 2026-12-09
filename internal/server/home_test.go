@@ -1,10 +1,13 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -127,14 +130,27 @@ func TestRobotsAndSitemap(t *testing.T) {
 	}
 }
 
-func TestDownloadsPage(t *testing.T) {
+// getEventually fetches path until the page contains want, since the
+// downloads page asks GitHub in the background.
+func (s *site) getEventually(path, want string) string {
+	s.t.Helper()
+	var body string
+	for range 100 {
+		_, body = s.get(s.browser(), path)
+		if strings.Contains(body, want) {
+			return body
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.t.Fatalf("%s never showed %q", path, want)
+	return ""
+}
+
+func TestDownloadsFromGitHub(t *testing.T) {
 	fakeGitHub(t, statusOf(http.StatusOK), releaseJSON)
 	s := homeSite(t, false)
-	resp, body := s.get(s.browser(), "/download")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d", resp.StatusCode)
-	}
-	for _, want := range []string{"Version 0.1.0, released 3 Dec 2026.", "crossaver-0.1.0-windows-amd64-setup.exe", "SHA256SUMS", "docker run"} {
+	body := s.getEventually("/download", "Version 0.1.0, released 3 Dec 2026.")
+	for _, want := range []string{"releases/download/v0.1.0/crossaver-0.1.0-windows-amd64-setup.exe", "SHA256SUMS", "docker run", `data-os="mac"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q on the page", want)
 		}
@@ -145,28 +161,26 @@ func TestDownloadsPage(t *testing.T) {
 }
 
 func TestDownloadsSortedByPlatform(t *testing.T) {
-	fakeGitHub(t, statusOf(http.StatusOK), releaseJSON)
-	rs := &releases{api: releasesAPI, client: http.DefaultClient}
-	rel, err := rs.latest()
-	if err != nil {
+	var rel release
+	if err := json.Unmarshal([]byte(releaseJSON), &rel); err != nil {
 		t.Fatal(err)
 	}
-	d := downloadsFrom(rel, nil)
+	d := downloadsFrom(localRelease{}, &rel, nil, true)
 	var got []string
 	for _, p := range d.Platforms {
 		var names []string
 		for _, f := range p.Files {
 			names = append(names, f.Name)
 		}
-		got = append(got, p.Name+"="+strings.Join(names, ","))
+		got = append(got, p.Key+"="+strings.Join(names, ","))
 	}
 	want := []string{
-		"Windows=crossaver-0.1.0-windows-amd64-setup.exe,crossaver-0.1.0-windows-amd64.zip",
-		"macOS=crossaver-0.1.0-macos.dmg,crossaver-0.1.0-macos.tar.gz",
-		"Linux=crossaver_0.1.0_amd64.deb,crossaver_0.1.0_arm64.deb,crossaver-0.1.0-linux-amd64.tar.gz,crossaver-0.1.0-linux-arm64.tar.gz",
-		"Nintendo Switch=crossaver.nro",
-		"Wii U=crossaver.wps",
-		"Server=crossaver-server-0.1.0-linux-amd64.tar.gz,crossaver-server-0.1.0-linux-arm64.tar.gz",
+		"windows=crossaver-0.1.0-windows-amd64-setup.exe,crossaver-0.1.0-windows-amd64.zip",
+		"macos=crossaver-0.1.0-macos.dmg,crossaver-0.1.0-macos.tar.gz",
+		"linux=crossaver_0.1.0_amd64.deb,crossaver_0.1.0_arm64.deb,crossaver-0.1.0-linux-amd64.tar.gz,crossaver-0.1.0-linux-arm64.tar.gz",
+		"switch=crossaver.nro",
+		"wiiu=crossaver.wps",
+		"server=crossaver-server-0.1.0-linux-amd64.tar.gz,crossaver-server-0.1.0-linux-arm64.tar.gz",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -174,23 +188,93 @@ func TestDownloadsSortedByPlatform(t *testing.T) {
 	if !strings.HasSuffix(d.Sums, "/SHA256SUMS") {
 		t.Errorf("checksums: %q", d.Sums)
 	}
+	for key, want := range map[string]string{"windows": "-setup.exe", "mac": ".dmg", "linux": "_amd64.deb", "linux-arm64": "_arm64.deb"} {
+		if !strings.HasSuffix(d.For[key].Name, want) {
+			t.Errorf("button for %s offers %q", key, d.For[key].Name)
+		}
+	}
 }
 
 func TestNoReleaseYet(t *testing.T) {
 	fakeGitHub(t, statusOf(http.StatusNotFound), `{"message": "Not Found"}`)
 	s := homeSite(t, false)
-	_, body := s.get(s.browser(), "/download")
-	if !strings.Contains(body, "no release yet") {
-		t.Fatal("no empty state")
+	body := s.getEventually("/download", "nothing to download yet")
+	if !strings.Contains(body, "No build yet.") {
+		t.Fatal("cards without files don't say so")
 	}
 }
 
 func TestGitHubDown(t *testing.T) {
 	fakeGitHub(t, statusOf(http.StatusBadGateway), "")
 	s := homeSite(t, false)
+	s.getEventually("/download", "GitHub couldn't be reached")
+}
+
+// downloadsSite is a homepage server with a downloads folder holding files.
+func downloadsSite(t *testing.T, files ...string) (*site, string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("contents of "+f), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(dir, "version"), []byte("0.2.0-dev\n"), 0o644)
+	s := startSite(t, func(c *Config) { c.Homepage, c.Downloads = true, dir })
+	return s, dir
+}
+
+var allLocal = []string{
+	"crossaver-0.2.0-windows-amd64-setup.exe", "crossaver-0.2.0-macos.dmg", "crossaver_0.2.0_amd64.deb",
+	"crossaver.nro", "crossaver.wps", "SHA256SUMS", "secret.txt",
+}
+
+func TestDownloadsFromThisServer(t *testing.T) {
+	hits := fakeGitHub(t, statusOf(http.StatusOK), releaseJSON)
+	s, dir := downloadsSite(t, allLocal...)
 	_, body := s.get(s.browser(), "/download")
-	if !strings.Contains(body, "GitHub couldn't be reached") {
-		t.Fatal("no error state")
+	for _, want := range []string{"Version 0.2.0-dev, built", `href="/download/files/crossaver-0.2.0-windows-amd64-setup.exe"`, `href="/download/files/SHA256SUMS"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q on the page", want)
+		}
+	}
+	if strings.Contains(body, "secret.txt") || strings.Contains(body, "github.com/bulgadev/crossaver/releases/download") {
+		t.Error("lists a file it shouldn't")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if hits.Load() != 0 {
+		t.Errorf("asked GitHub %d times with every platform here", hits.Load())
+	}
+
+	resp, got := s.get(s.browser(), "/download/files/crossaver.nro")
+	if resp.StatusCode != http.StatusOK || got != "contents of crossaver.nro" {
+		t.Fatalf("file: %d %q", resp.StatusCode, got)
+	}
+	if !strings.Contains(resp.Header.Get("Content-Disposition"), "attachment") {
+		t.Error("not offered as a download")
+	}
+	os.WriteFile(filepath.Join(filepath.Dir(dir), "outside.nro"), []byte("no"), 0o644)
+	for _, path := range []string{"secret.txt", "version", "..%2Foutside.nro", "missing.wps"} {
+		if resp, _ := s.get(s.browser(), "/download/files/"+path); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: %d", path, resp.StatusCode)
+		}
+	}
+}
+
+// A platform with nothing in the folder gets GitHub's files, marked with
+// their version.
+func TestDownloadsFallBackToGitHub(t *testing.T) {
+	fakeGitHub(t, statusOf(http.StatusOK), releaseJSON)
+	s, _ := downloadsSite(t, "crossaver_0.2.0_amd64.deb", "crossaver.nro")
+	body := s.getEventually("/download", "crossaver-0.1.0-macos.dmg")
+	if !strings.Contains(body, `href="/download/files/crossaver_0.2.0_amd64.deb"`) {
+		t.Error("the local Linux file lost to GitHub's")
+	}
+	if strings.Contains(body, "crossaver_0.1.0_amd64.deb") {
+		t.Error("GitHub's Linux files listed next to local ones")
+	}
+	if !strings.Contains(body, "Version 0.1.0</p>") {
+		t.Error("GitHub's files aren't marked with their version")
 	}
 }
 
@@ -198,8 +282,26 @@ func TestReleasesCache(t *testing.T) {
 	status := statusOf(http.StatusOK)
 	hits := fakeGitHub(t, status, releaseJSON)
 	rs := &releases{api: releasesAPI, client: http.DefaultClient}
+	settle := func() (*release, error) {
+		t.Helper()
+		for range 100 {
+			rel, err, known := rs.latest()
+			rs.mu.Lock()
+			busy := rs.fetching
+			rs.mu.Unlock()
+			if known && !busy {
+				return rel, err
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("GitHub never answered")
+		return nil, nil
+	}
+	if _, _, known := rs.latest(); known {
+		t.Fatal("known before GitHub answered")
+	}
 	for range 3 {
-		if rel, err := rs.latest(); err != nil || rel == nil {
+		if rel, err := settle(); err != nil || rel == nil {
 			t.Fatalf("latest: %v, %v", rel, err)
 		}
 	}
@@ -209,9 +311,11 @@ func TestReleasesCache(t *testing.T) {
 
 	// An hour on, GitHub fails: the release it already has stays.
 	status.Store(http.StatusInternalServerError)
+	rs.mu.Lock()
 	rs.checked = rs.checked.Add(-releasesFresh)
-	rel, err := rs.latest()
-	if err != nil || rel == nil || rel.Tag != "v0.1.0" {
+	rs.mu.Unlock()
+	rs.latest()
+	if rel, err := settle(); err != nil || rel == nil || rel.Tag != "v0.1.0" {
 		t.Fatalf("after a failure: %v, %v", rel, err)
 	}
 	if hits.Load() != 2 {
@@ -220,12 +324,17 @@ func TestReleasesCache(t *testing.T) {
 
 	// Without one, the failure is retried after five minutes, not an hour.
 	fresh := &releases{api: releasesAPI, client: http.DefaultClient}
-	if _, err := fresh.latest(); err == nil {
+	fresh.latest()
+	rs = fresh
+	if _, err := settle(); err == nil {
 		t.Fatal("no error from a failing GitHub")
 	}
-	fresh.checked = time.Now().Add(-releasesRetry)
 	status.Store(http.StatusOK)
-	if rel, err := fresh.latest(); err != nil || rel == nil {
+	rs.mu.Lock()
+	rs.checked = time.Now().Add(-releasesRetry)
+	rs.mu.Unlock()
+	rs.latest()
+	if rel, err := settle(); err != nil || rel == nil {
 		t.Fatalf("retry: %v, %v", rel, err)
 	}
 }
@@ -239,6 +348,7 @@ func TestPublicPagesWording(t *testing.T) {
 	for _, reg := range []bool{false, true} {
 		s := homeSite(t, reg)
 		s.setUp("me@example.com")
+		s.getEventually("/download", "Version 0.1.0")
 		for _, path := range []string{"/", "/download"} {
 			_, body := s.get(s.browser(), path)
 			pages[fmt.Sprintf("%s (sign-ups %v)", path, reg)] = visibleText(body)

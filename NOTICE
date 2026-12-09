@@ -8,3 +8,8 @@ The Switch app includes Mbed TLS (Apache License 2.0), and the list of
 certificate authorities in console/core/src/ca_bundle.cpp, which is
 Mozilla's, as published by curl, under the Mozilla Public License 2.0
 (https://mozilla.org/MPL/2.0/).
+
+The downloads page shows Tux (internal/server/static/home/tux.svg), drawn
+by Larry Ewing (lewing@isc.tamu.edu) with The GIMP. The Windows logo and
+the Docker logo are trademarks of Microsoft and Docker, Inc., shown only
+to mark their downloads.

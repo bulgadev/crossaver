@@ -56,9 +56,9 @@ point an untested piece at them.
 
 There will be a public server at
 [crossaver.bulgaaw.com](https://crossaver.bulgaaw.com). Sign-ups aren't
-open yet, so for now run your own. The downloads are on the
-[releases page](https://github.com/bulgadev/crossaver/releases), and the
-server is an image.
+open yet, so for now run your own. The downloads are at
+[crossaver.bulgaaw.com/download](https://crossaver.bulgaaw.com/download),
+and the server is an image.
 
 **Server**, on any machine your devices can reach:
 
@@ -155,3 +155,4 @@ htmx (0BSD) are permissive, as are the server's Go dependencies (templ,
 the modernc SQLite driver, go-webauthn and the modules they use: MIT,
 BSD and Apache-2.0). The panel's IBM Plex fonts are under the SIL Open
 Font License 1.1 (`internal/server/static/fonts/LICENSE-OFL.txt`).
+Tux, on the downloads page, is by Larry Ewing, drawn with The GIMP.

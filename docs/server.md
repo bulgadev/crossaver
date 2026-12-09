@@ -22,6 +22,7 @@ go build -o crossaver-server ./cmd/crossaver-server
 | | `CROSSAVER_GOOGLE_CLIENT_ID`, `CROSSAVER_GOOGLE_CLIENT_SECRET` | none. Both set turns on "Continue with Google". See below. |
 | | `CROSSAVER_GITHUB_CLIENT_ID`, `CROSSAVER_GITHUB_CLIENT_SECRET` | none. Both set turns on "Continue with GitHub". |
 | `-homepage` | `CROSSAVER_HOMEPAGE` | off. On, signed-out visitors get the project's homepage at `/`, and `/download` lists the latest release ([homepage.md](homepage.md)). For the public server. |
+| `-downloads` | `CROSSAVER_DOWNLOADS` | none. A folder of release files the downloads page offers from this server, ahead of GitHub's ([homepage.md](homepage.md#the-downloads-page)). |
 | `-debug` | `CROSSAVER_DEBUG` | off (logs every request when on) |
 
 Or with Docker, using the `Dockerfile` at the root of the repository:

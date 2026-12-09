@@ -34,6 +34,9 @@ type Config struct {
 	// adds /download, which lists the latest release's files. It's for the
 	// public server; off, / sends everyone to sign-in.
 	Homepage bool
+	// Downloads is a folder of release files that /download offers from
+	// this server, ahead of GitHub's. Empty means GitHub's only.
+	Downloads string
 }
 
 // Handler returns the server's full HTTP handler: the device API, the

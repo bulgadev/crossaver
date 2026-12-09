@@ -41,23 +41,40 @@ body.site main { max-width: 1040px; margin: 0 auto; padding: 56px 24px 40px; }
 }
 
 .works { max-width: 1040px; margin: 0 auto; padding: 8px 24px 56px; width: 100%; }
-.works h2, .downloads h2 { font-size: 20px; margin-bottom: 12px; }
-.works table, .downloads table { border: 1px solid var(--line); border-radius: var(--radius-lg); border-collapse: separate; border-spacing: 0; overflow: hidden; }
-.works td, .downloads td { vertical-align: top; padding: 10px 14px; height: auto; }
-.works tr:last-child td, .downloads tr:last-child td { border-bottom: 0; }
+.works h2 { font-size: 20px; margin-bottom: 12px; }
+.works table { border: 1px solid var(--line); border-radius: var(--radius-lg); border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.works td { vertical-align: top; padding: 10px 14px; height: auto; }
+.works tr:last-child td { border-bottom: 0; }
 .works th { padding: 8px 14px; }
 .works td:first-child { font-weight: 600; width: 30%; }
 
+
+/* Downloads: a short top, a button for the visitor's system, then one
+   card per platform. */
 .downloads { width: 100%; }
-.downloads h1 { margin-bottom: 8px; }
-.downloads > p { margin-bottom: 32px; }
-.downloads section { margin-bottom: 36px; }
-.downloads td:first-child { width: 34%; }
-.downloads td a { font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
-.downloads td.size { text-align: right; white-space: nowrap; color: var(--text-2); width: 1%; }
-.downloads .note { color: var(--text-2); margin: 10px 0 0; }
-.downloads pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-.downloads pre + .note { margin: 10px 0 14px; }
+.downloads .top { max-width: 640px; margin-bottom: 36px; }
+.downloads h1 { margin-bottom: 10px; }
+.downloads .top p { margin-bottom: 18px; }
+.button.big { min-height: 48px; padding: 0 22px; font-size: 16px; margin-bottom: 18px; gap: 10px; }
+.button.big .size { font-weight: 400; opacity: 0.85; font-size: 14px; }
+.button[hidden] { display: none; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.card {
+  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-subtle);
+  padding: 20px; display: flex; flex-direction: column; font-size: 15px;
+}
+.card .art { height: 84px; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+.card .art img { max-height: 72px; max-width: 140px; }
+.card .art img.windows { max-height: 56px; }
+.card h2 { font-size: 18px; margin-bottom: 6px; text-align: center; }
+.card > p { margin-bottom: 12px; }
+.card .files { list-style: none; margin: 0 0 12px; padding: 0; border-top: 1px solid var(--line); }
+.card .files li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.card .files .size { color: var(--text-2); white-space: nowrap; font-size: 14px; }
+.card .steps { color: var(--text-2); font-size: 14px; }
+.card .steps code { overflow-wrap: anywhere; }
+.card .untested { color: var(--warn-text); font-size: 14px; margin-top: auto; }
+.card pre { white-space: pre; overflow-x: auto; font-size: 12px; margin: 0 0 10px; background: var(--bg); }
 
 .foot {
   margin-top: auto;
@@ -67,6 +84,10 @@ body.site main { max-width: 1040px; margin: 0 auto; padding: 56px 24px 40px; }
   font-size: 14px;
 }
 .foot a { color: var(--text-2); }
+
+@media (max-width: 960px) and (min-width: 721px) {
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 @media (max-width: 720px) {
   body.site main { padding: 32px 16px 24px; }
@@ -80,9 +101,5 @@ body.site main { max-width: 1040px; margin: 0 auto; padding: 56px 24px 40px; }
   .works td:first-child { padding-top: 12px; }
   .works td:last-child { padding-bottom: 12px; color: var(--text-2); border-bottom: 1px solid var(--line); }
   .works tr:last-child td:last-child { border-bottom: 0; }
-  .downloads tr, .downloads td { display: block; width: auto !important; text-align: left !important; }
-  .downloads td { border-bottom: 0; padding: 2px 14px; }
-  .downloads td:first-child { padding-top: 10px; font-weight: 600; }
-  .downloads td:last-child { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-  .downloads tr:last-child td:last-child { border-bottom: 0; }
+  .cards { grid-template-columns: 1fr; }
 }

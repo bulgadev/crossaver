@@ -6,8 +6,8 @@
 // Settings also come from the environment: CROSSAVER_ADDR, CROSSAVER_DATA,
 // CROSSAVER_URL, CROSSAVER_SMTP_URL, CROSSAVER_MAIL_FROM,
 // CROSSAVER_REGISTRATION (open or closed), CROSSAVER_GOOGLE_CLIENT_ID and
-// _SECRET, CROSSAVER_GITHUB_CLIENT_ID and _SECRET, CROSSAVER_HOMEPAGE and
-// CROSSAVER_DEBUG.
+// _SECRET, CROSSAVER_GITHUB_CLIENT_ID and _SECRET, CROSSAVER_HOMEPAGE,
+// CROSSAVER_DOWNLOADS and CROSSAVER_DEBUG.
 // See docs/server.md.
 package main
 
@@ -60,6 +60,7 @@ func run(args []string) error {
 	dataDir := fs.String("data", env("CROSSAVER_DATA", "data"), "directory for the database and blobs")
 	baseURL := fs.String("url", env("CROSSAVER_URL", ""), "address people reach the server at, for links in emails and logs")
 	debug := fs.Bool("debug", os.Getenv("CROSSAVER_DEBUG") != "", "log every request")
+	downloads := fs.String("downloads", os.Getenv("CROSSAVER_DOWNLOADS"), "folder of release files the downloads page offers from this server (with -homepage)")
 	homepage := fs.Bool("homepage", os.Getenv("CROSSAVER_HOMEPAGE") != "", "show signed-out visitors the project's homepage and downloads, as the public server does")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -148,7 +149,7 @@ func run(args []string) error {
 	handler := server.Handler(server.Config{
 		Store: st, Blobs: blobs, Log: log, Version: version,
 		BaseURL: *baseURL, Mail: mailer, Registration: registration, Providers: providers,
-		Homepage: *homepage,
+		Homepage: *homepage, Downloads: *downloads,
 	})
 	srv := &http.Server{
 		Addr:              *addr,

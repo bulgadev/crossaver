@@ -9,6 +9,7 @@ const (
 	homeDescription = "Sync game saves between a Nintendo Switch or Wii U and the emulators on your PC. Free and open source, on our server or your own."
 	docsURL         = repoURL + "/blob/main/docs/README.md"
 	selfHostURL     = repoURL + "/blob/main/docs/server.md"
+	dockerRun       = "docker run -d --name crossaver \\\n  -p 8420:8420 \\\n  -v crossaver-data:/data \\\n  ghcr.io/bulgadev/crossaver-server"
 )
 
 templ sitePage(s siteInfo, title, description, path string) {
@@ -144,82 +145,129 @@ templ homePage(s siteInfo) {
 }
 
 templ downloadsPage(s siteInfo, d downloads) {
-	@sitePage(s, "Downloads · crossaver", "Download crossaver for Windows, macOS, Linux, the Nintendo Switch and the Wii U.", "/download") {
+	@sitePage(s, "Downloads · crossaver", "Download crossaver for Windows, macOS, Linux, the Nintendo Switch and the Wii U, or run your own server.", "/download") {
 		<main class="downloads">
-			<h1>Downloads</h1>
-			if d.Failed {
-				<p>
-					GitHub couldn't be reached just now. The files are on the
-					<a href={ templ.SafeURL(repoURL + "/releases") }>releases page</a>.
-				</p>
-			} else if d.Missing {
-				<p>
-					There's no release yet. The source is on <a href={ templ.SafeURL(repoURL) }>GitHub</a>.
-				</p>
-			} else {
-				<p class="muted">
-					Version { d.Version }, released { releaseDate(d.Published) }.
-					<a href={ templ.SafeURL(d.URL) }>What changed</a>
-					if d.Sums != "" {
-						· <a href={ templ.SafeURL(d.Sums) }>SHA256SUMS</a>
+			<div class="top">
+				<h1>Downloads</h1>
+				<p>Install crossaver on each device you play on, then link each one to the same account.</p>
+				for _, key := range []string{"windows", "mac", "linux", "linux-arm64"} {
+					if f, ok := d.For[key]; ok {
+						<a class="button primary big" data-os={ key } href={ templ.SafeURL(f.URL) } hidden>
+							Download for { osName(key) }
+							<span class="size">{ size(f.Size) }</span>
+						</a>
 					}
-				</p>
+				}
+				if d.Version != "" {
+					<p class="muted">
+						if d.Released {
+							Version { d.Version }, released { releaseDate(d.Date) }.
+							<a href={ templ.SafeURL(d.Notes) }>What changed</a>
+						} else {
+							Version { d.Version }, built { releaseDate(d.Date) }.
+						}
+						if d.Sums != "" {
+							<a href={ templ.SafeURL(d.Sums) }>SHA256SUMS</a>
+						}
+					</p>
+				} else if d.Checking {
+					<p class="muted">Checking GitHub for the latest release. Reload the page in a moment.</p>
+				} else if d.Failed {
+					<p class="muted">
+						GitHub couldn't be reached just now. The files are on the
+						<a href={ templ.SafeURL(repoURL + "/releases") }>releases page</a>.
+					</p>
+				} else if d.Missing {
+					<p class="muted">There's nothing to download yet.</p>
+				}
+			</div>
+			<div class="cards">
 				for _, pl := range d.Platforms {
-					<section>
+					<section class="card" id={ pl.Key }>
+						<div class="art"><img src={ "/static/home/" + pl.Image } alt="" class={ pl.Key }/></div>
 						<h2>{ pl.Name }</h2>
-						if pl.Name == "Server" {
-							<pre>docker run -d --name crossaver -p 8420:8420 -v crossaver-data:/data ghcr.io/bulgadev/crossaver-server</pre>
-							<p class="note">
-								Then <code>docker logs crossaver</code> prints a link that creates
-								your account. The settings are in
-								<a href={ templ.SafeURL(selfHostURL) }>docs/server.md</a>. Without
-								Docker, use one of these.
+						@platformAbout(pl.Key)
+						if pl.Key == "server" {
+							<pre>{ dockerRun }</pre>
+							<p>
+								Then <code>docker logs crossaver</code> prints a link that
+								creates your account. The settings are in
+								<a href={ templ.SafeURL(selfHostURL) }>docs/server.md</a>.
 							</p>
 						}
 						if len(pl.Files) > 0 {
-							<table class="files">
-								<tbody>
-									for _, f := range pl.Files {
-										<tr>
-											<td>{ f.What }</td>
-											<td><a href={ templ.SafeURL(f.URL) }>{ f.Name }</a></td>
-											<td class="size">{ size(f.Size) }</td>
-										</tr>
-									}
-								</tbody>
-							</table>
+							<ul class="files">
+								for _, f := range pl.Files {
+									<li>
+										<a href={ templ.SafeURL(f.URL) } title={ f.Name }>{ f.What }</a>
+										<span class="size">{ size(f.Size) }</span>
+									</li>
+								}
+							</ul>
+							if pl.Version != "" {
+								<p class="muted">Version { pl.Version }</p>
+							}
+						} else if pl.Key != "server" {
+							<p class="muted">No build yet.</p>
 						}
-						@platformNote(pl.Name)
+						@platformSteps(pl.Key)
 					</section>
 				}
-			}
+			</div>
+			<script src="/static/home/download.js" defer></script>
 		</main>
 	}
 }
 
-templ platformNote(name string) {
-	switch name {
-		case "Windows":
-			<p class="note">
+// platformAbout says who a card is for.
+templ platformAbout(key string) {
+	switch key {
+		case "windows":
+			<p>Windows 10 and 11, 64-bit. Windows on Arm runs it too.</p>
+		case "macos":
+			<p>macOS 13 or later, on Apple silicon or Intel.</p>
+		case "linux":
+			<p>Any 64-bit distribution. The .deb adds crossaver to the app menu.</p>
+		case "switch":
+			<p>For a Switch that runs homebrew.</p>
+		case "wiiu":
+			<p>For a Wii U with the Aroma environment.</p>
+		case "server":
+			<p>Keep your saves on your own machine instead of this server.</p>
+	}
+}
+
+// platformSteps is what to do after downloading, and what hasn't been
+// tried yet.
+templ platformSteps(key string) {
+	switch key {
+		case "windows":
+			<p class="steps">
 				It isn't code-signed, so Windows asks before the first start.
 				Choose More info, then Run anyway.
 			</p>
-		case "macOS":
-			<p class="note">
+			<p class="untested">Not tried on Windows yet.</p>
+		case "macos":
+			<p class="steps">
 				It isn't code-signed, so macOS refuses it the first time. Then open
 				System Settings, go to Privacy &amp; Security, and choose Open Anyway
 				next to the message about crossaver.
 			</p>
-		case "Nintendo Switch":
-			<p class="note">
-				Copy it to <code>/switch/</code> on the SD card and open it from the
-				Homebrew Menu.
+			<p class="untested">Not tried on a Mac yet.</p>
+		case "linux":
+			<p class="steps">Start crossaver and approve the code it shows. It syncs when you close an emulator.</p>
+		case "switch":
+			<p class="steps">
+				Copy it to <code>/switch/</code> on the SD card, open it from the
+				Homebrew Menu, and press A to link it.
 			</p>
-		case "Wii U":
-			<p class="note">
+			<p class="untested">Not tried on a console yet.</p>
+		case "wiiu":
+			<p class="steps">
 				Copy it to <code>sd:/wiiu/environments/aroma/plugins/</code>. It only
 				speaks plain HTTP for now, so it needs your own server on your home
 				network.
 			</p>
+			<p class="untested">Not tried on a console yet.</p>
 	}
 }
