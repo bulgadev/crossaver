@@ -514,3 +514,72 @@ func TestRenameDevice(t *testing.T) {
 		t.Fatalf("renaming an unlinked device: %v", err)
 	}
 }
+
+func TestPasswords(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+
+	if err := ValidatePassword("1234567"); !errors.Is(err, ErrPasswordTooShort) {
+		t.Fatalf("7 chars: %v", err)
+	}
+	if err := ValidatePassword(strings.Repeat("a", MaxPasswordBytes+1)); !errors.Is(err, ErrPasswordTooLong) {
+		t.Fatalf("too long: %v", err)
+	}
+	if err := ValidatePassword("correct horse"); err != nil {
+		t.Fatalf("valid passphrase: %v", err)
+	}
+
+	owner, err := s.ClaimOwnerWithPassword(ctx, "owner@example.com", "my-secret-pass")
+	if err != nil || !owner.HasPassword {
+		t.Fatalf("claim with password: %+v, %v", owner, err)
+	}
+	if _, err := s.AuthenticatePassword(ctx, "owner@example.com", "wrong-pass"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("wrong password: %v", err)
+	}
+	if _, err := s.AuthenticatePassword(ctx, "nobody@example.com", "my-secret-pass"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("unknown email: %v", err)
+	}
+	got, err := s.AuthenticatePassword(ctx, "OWNER@example.com", "my-secret-pass")
+	if err != nil || got.ID != owner.ID || !got.HasPassword {
+		t.Fatalf("authenticate: %+v, %v", got, err)
+	}
+
+	// Token purposes are strictly isolated.
+	hash, _ := HashPassword("new-user-pass")
+	su, err := s.StartSignup(ctx, "new@example.com", hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinishLoginLink(ctx, su.Link); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("signup link accepted by FinishLoginLink: %v", err)
+	}
+	if _, err := s.FinishResetLink(ctx, su.Link, "other-password"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("signup link accepted by FinishResetLink: %v", err)
+	}
+	a, created, err := s.FinishSignupCode(ctx, su.Browser, su.Code, true)
+	if err != nil || !created || !a.HasPassword || a.Email != "new@example.com" {
+		t.Fatalf("finish signup: %+v %v %v", a, created, err)
+	}
+	if _, err := s.AuthenticatePassword(ctx, "new@example.com", "new-user-pass"); err != nil {
+		t.Fatalf("sign in after signup: %v", err)
+	}
+
+	// Password reset revokes existing sessions.
+	tok, _, _ := s.CreateSession(ctx, a.ID)
+	rst, err := s.StartPasswordReset(ctx, "new@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinishResetCode(ctx, rst.Browser, rst.Code, "short"); !errors.Is(err, ErrPasswordTooShort) {
+		t.Fatalf("short reset password: %v", err)
+	}
+	if _, err := s.FinishResetCode(ctx, rst.Browser, rst.Code, "brand-new-pass"); err != nil {
+		t.Fatalf("finish reset: %v", err)
+	}
+	if _, err := s.SessionAccount(ctx, tok); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old session survived password reset: %v", err)
+	}
+	if _, err := s.AuthenticatePassword(ctx, "new@example.com", "brand-new-pass"); err != nil {
+		t.Fatalf("sign in with reset password: %v", err)
+	}
+}

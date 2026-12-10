@@ -30,12 +30,13 @@ var staticFiles embed.FS
 
 type panel struct {
 	Config
-	keys     *passkeys // nil when passkeys can't work at BaseURL
-	releases *releases // nil without the homepage
+	keys     *passkeys        // nil when passkeys can't work at BaseURL
+	pwLimit  *passwordLimiter // slows repeated wrong passwords per address
+	releases *releases        // nil without the homepage
 }
 
 func registerPanel(mux *http.ServeMux, cfg Config) {
-	p := &panel{Config: cfg}
+	p := &panel{Config: cfg, pwLimit: newPasswordLimiter()}
 	keys, err := newPasskeys(cfg.BaseURL)
 	if err != nil {
 		cfg.Log.Error("passkeys are off", "error", err)
@@ -48,21 +49,35 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.HandleFunc("GET /setup", p.setupForm)
 	mux.HandleFunc("POST /setup", p.setup)
 	mux.HandleFunc("GET /login", p.loginForm)
-	mux.HandleFunc("POST /login", p.login)
+	mux.HandleFunc("POST /login", p.loginPassword)
+	mux.HandleFunc("GET /login/email", p.emailLoginForm)
+	mux.HandleFunc("POST /login/email", p.emailLogin)
 	mux.HandleFunc("GET /login/code", p.codeForm)
 	mux.HandleFunc("POST /login/code", p.code)
 	mux.HandleFunc("GET /login/verify", p.verifyForm)
 	mux.HandleFunc("POST /login/verify", p.verify)
+	mux.HandleFunc("GET /signup", p.signupForm)
+	mux.HandleFunc("POST /signup", p.signup)
+	mux.HandleFunc("GET /signup/code", p.signupCodeForm)
+	mux.HandleFunc("POST /signup/code", p.signupCode)
+	mux.HandleFunc("GET /signup/verify", p.signupVerifyForm)
+	mux.HandleFunc("POST /signup/verify", p.signupVerify)
+	mux.HandleFunc("GET /login/reset", p.resetForm)
+	mux.HandleFunc("POST /login/reset", p.reset)
+	mux.HandleFunc("POST /login/reset/code", p.resetCode)
+	mux.HandleFunc("GET /login/reset/verify", p.resetVerifyForm)
+	mux.HandleFunc("POST /login/reset/verify", p.resetVerify)
 	mux.Handle("POST /logout", p.signedIn(p.logout))
 	mux.HandleFunc("POST /login/passkey/start", p.passkeySignInStart)
 	mux.HandleFunc("POST /login/passkey", p.passkeySignIn)
 	mux.HandleFunc("GET /login/{provider}", p.oauthStart)
 	mux.HandleFunc("GET /login/{provider}/callback", p.oauthCallback)
 	mux.Handle("GET /settings", p.signedIn(p.settings))
+	mux.Handle("GET /settings/password", p.signedIn(p.passwordForm))
+	mux.Handle("POST /settings/password", p.signedIn(p.updatePassword))
 	mux.Handle("GET /settings/tokens/new", p.signedIn(p.newTokenForm))
 	mux.Handle("POST /settings/tokens", p.signedIn(p.createToken))
 	mux.Handle("POST /settings/tokens/{id}/delete", p.signedIn(p.deleteToken))
-	mux.Handle("GET /passkeys/offer", p.signedIn(p.offerPasskey))
 	mux.Handle("POST /passkeys/start", p.signedIn(p.addPasskeyStart))
 	mux.Handle("POST /passkeys", p.signedIn(p.addPasskey))
 	mux.Handle("POST /passkeys/{id}/remove", p.signedIn(p.removePasskey))

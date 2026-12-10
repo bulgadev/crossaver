@@ -297,7 +297,7 @@ func homePage(s siteInfo) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if s.Registration {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<p>crossaver is free and open source. Make an account on this server, or run your own with one Docker command.</p><div class=\"actions\"><a class=\"button primary\" href=\"/login\">Create an account</a> <a class=\"button\" href=\"/download\">Downloads</a></div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<p>crossaver is free and open source. Make an account on this server, or run your own with one Docker command.</p><div class=\"actions\"><a class=\"button primary\" href=\"/signup\">Create an account</a> <a class=\"button\" href=\"/download\">Downloads</a></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

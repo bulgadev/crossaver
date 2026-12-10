@@ -15,10 +15,11 @@ import (
 // Account is someone who logs in. Players, devices and everything they
 // sync belong to one account.
 type Account struct {
-	ID        int64
-	Email     string
-	Owner     bool
-	CreatedAt time.Time
+	ID          int64
+	Email       string
+	Owner       bool
+	HasPassword bool
+	CreatedAt   time.Time
 }
 
 const (
@@ -62,12 +63,18 @@ func NormalizeEmail(email string) (string, error) {
 	return email, nil
 }
 
-const accountColumns = "id, COALESCE(email, ''), is_owner, created_at"
+const (
+	purposeLogin  = "login"
+	purposeSignup = "signup"
+	purposeReset  = "reset"
+)
+
+const accountColumns = "id, COALESCE(email, ''), is_owner, password_hash IS NOT NULL, created_at"
 
 func scanAccount(r scanner) (Account, error) {
 	var a Account
 	var created int64
-	err := r.Scan(&a.ID, &a.Email, &a.Owner, &created)
+	err := r.Scan(&a.ID, &a.Email, &a.Owner, &a.HasPassword, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Account{}, ErrNotFound
 	}
@@ -181,10 +188,27 @@ func (s *Store) CheckSetupCode(ctx context.Context, code string) bool {
 // email, creating the account on a fresh server or claiming the one an
 // upgrade from schema version 1 made. The setup code stops working.
 func (s *Store) ClaimOwner(ctx context.Context, email string) (Account, error) {
+	return s.claimOwner(ctx, email, "")
+}
+
+// ClaimOwnerWithPassword finishes first-run setup and sets the owner's password.
+func (s *Store) ClaimOwnerWithPassword(ctx context.Context, email, password string) (Account, error) {
+	if _, err := NormalizeEmail(email); err != nil {
+		return Account{}, err
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return Account{}, err
+	}
+	return s.claimOwner(ctx, email, hash)
+}
+
+func (s *Store) claimOwner(ctx context.Context, email, passwordHash string) (Account, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		return Account{}, err
 	}
+	pw := sql.NullString{String: passwordHash, Valid: passwordHash != ""}
 	var id int64
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var claimed int
@@ -207,7 +231,7 @@ func (s *Store) ClaimOwner(ctx context.Context, email string) (Account, error) {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			res, err := tx.ExecContext(ctx,
-				"INSERT INTO accounts (email, is_owner, created_at) VALUES (?, 1, ?)", email, s.unix())
+				"INSERT INTO accounts (email, is_owner, password_hash, created_at) VALUES (?, 1, ?, ?)", email, pw, s.unix())
 			if err != nil {
 				return err
 			}
@@ -215,7 +239,7 @@ func (s *Store) ClaimOwner(ctx context.Context, email string) (Account, error) {
 		case err != nil:
 			return err
 		default:
-			if _, err := tx.ExecContext(ctx, "UPDATE accounts SET email = ? WHERE id = ?", email, id); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE accounts SET email = ?, password_hash = ? WHERE id = ?", email, pw, id); err != nil {
 				return err
 			}
 		}
@@ -229,6 +253,74 @@ func (s *Store) ClaimOwner(ctx context.Context, email string) (Account, error) {
 		return Account{}, err
 	}
 	return s.Account(ctx, id)
+}
+
+// AuthenticatePassword checks an email and password against stored accounts.
+// Unknown addresses and passwordless accounts still run Argon2id against a
+// dummy hash so timing doesn't reveal which addresses have passwords.
+func (s *Store) AuthenticatePassword(ctx context.Context, email, password string) (Account, error) {
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		VerifyPassword(password, dummyPasswordHash)
+		return Account{}, ErrInvalidCredentials
+	}
+	var a Account
+	var hash sql.NullString
+	var created int64
+	err = s.db.QueryRowContext(ctx, `
+		SELECT id, COALESCE(email, ''), is_owner, password_hash, created_at
+		FROM accounts WHERE email = ?`, email,
+	).Scan(&a.ID, &a.Email, &a.Owner, &hash, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		VerifyPassword(password, dummyPasswordHash)
+		return Account{}, ErrInvalidCredentials
+	}
+	if err != nil {
+		return Account{}, err
+	}
+	if !hash.Valid || hash.String == "" {
+		VerifyPassword(password, dummyPasswordHash)
+		return Account{}, ErrInvalidCredentials
+	}
+	if !VerifyPassword(password, hash.String) {
+		return Account{}, ErrInvalidCredentials
+	}
+	a.HasPassword = true
+	a.CreatedAt = time.Unix(created, 0)
+	return a, nil
+}
+
+// CheckPassword reports whether password matches accountID's stored password.
+func (s *Store) CheckPassword(ctx context.Context, accountID int64, password string) (bool, error) {
+	var hash sql.NullString
+	err := s.db.QueryRowContext(ctx, "SELECT password_hash FROM accounts WHERE id = ?", accountID).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	if !hash.Valid || hash.String == "" {
+		VerifyPassword(password, dummyPasswordHash)
+		return false, nil
+	}
+	return VerifyPassword(password, hash.String), nil
+}
+
+// SetPassword replaces accountID's password with a fresh Argon2id hash.
+func (s *Store) SetPassword(ctx context.Context, accountID int64, password string) error {
+	hash, err := HashPassword(password)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE accounts SET password_hash = ? WHERE id = ?", hash, accountID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // CreateSession logs an account in and returns the cookie value.
@@ -251,10 +343,10 @@ func (s *Store) SessionAccount(ctx context.Context, token string) (Account, erro
 	var a Account
 	var created int64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT s.id, s.last_seen_at, a.id, COALESCE(a.email, ''), a.is_owner, a.created_at
+		SELECT s.id, s.last_seen_at, a.id, COALESCE(a.email, ''), a.is_owner, a.password_hash IS NOT NULL, a.created_at
 		FROM sessions s JOIN accounts a ON a.id = s.account_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, hashSecret(token), s.unix(),
-	).Scan(&sessionID, &seen, &a.ID, &a.Email, &a.Owner, &created)
+	).Scan(&sessionID, &seen, &a.ID, &a.Email, &a.Owner, &a.HasPassword, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Account{}, ErrNotFound
 	}
@@ -273,6 +365,18 @@ func (s *Store) SessionAccount(ctx context.Context, token string) (Account, erro
 // DeleteSession logs a browser out.
 func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", hashSecret(token))
+	return err
+}
+
+// DeleteOtherSessions signs out every browser on accountID except the one
+// holding keepToken (or every browser if keepToken is empty).
+func (s *Store) DeleteOtherSessions(ctx context.Context, accountID int64, keepToken string) error {
+	if keepToken == "" {
+		_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE account_id = ?", accountID)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx,
+		"DELETE FROM sessions WHERE account_id = ? AND token_hash != ?", accountID, hashSecret(keepToken))
 	return err
 }
 
@@ -301,11 +405,28 @@ func codeHash(browser, code string) string { return hashSecret(browser + ":" + c
 // StartLogin makes a sign-in for an address. It doesn't check that an
 // account exists: the caller decides whether to send the email.
 func (s *Store) StartLogin(ctx context.Context, email string) (Login, error) {
+	return s.startToken(ctx, email, purposeLogin, "")
+}
+
+// StartSignup starts an email-verified password sign-up. passwordHash may be
+// empty when an account already exists for email, so confirming signs in
+// without touching the existing password.
+func (s *Store) StartSignup(ctx context.Context, email, passwordHash string) (Login, error) {
+	return s.startToken(ctx, email, purposeSignup, passwordHash)
+}
+
+// StartPasswordReset makes a password reset link and code for an address.
+func (s *Store) StartPasswordReset(ctx context.Context, email string) (Login, error) {
+	return s.startToken(ctx, email, purposeReset, "")
+}
+
+func (s *Store) startToken(ctx context.Context, email, purpose, passwordHash string) (Login, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		return Login{}, err
 	}
 	l := Login{Email: email, Link: newSecret(), Code: newCode(), Browser: newSecret()}
+	pw := sql.NullString{String: passwordHash, Valid: passwordHash != ""}
 	now := s.unix()
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var recent int
@@ -322,9 +443,9 @@ func (s *Store) StartLogin(ctx context.Context, email string) (Login, error) {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO login_tokens (email, link_hash, code_hash, browser_hash, created_at, expires_at)
-			VALUES (?, ?, ?, ?, ?, ?)`,
-			email, hashSecret(l.Link), codeHash(l.Browser, l.Code), hashSecret(l.Browser),
+			INSERT INTO login_tokens (email, purpose, password_hash, link_hash, code_hash, browser_hash, created_at, expires_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			email, purpose, pw, hashSecret(l.Link), codeHash(l.Browser, l.Code), hashSecret(l.Browser),
 			now, now+int64(LoginTTL/time.Second))
 		return err
 	})
@@ -342,8 +463,8 @@ func (s *Store) FinishLoginLink(ctx context.Context, link string) (string, error
 		var id int64
 		err := tx.QueryRowContext(ctx, `
 			SELECT id, email FROM login_tokens
-			WHERE link_hash = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
-			hashSecret(link), s.unix(), codeAttempts).Scan(&id, &email)
+			WHERE link_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
+			hashSecret(link), purposeLogin, s.unix(), codeAttempts).Scan(&id, &email)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -367,8 +488,8 @@ func (s *Store) FinishLoginCode(ctx context.Context, browser, code string) (stri
 		var stored string
 		err := tx.QueryRowContext(ctx, `
 			SELECT id, email, code_hash FROM login_tokens
-			WHERE browser_hash = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
-			hashSecret(browser), s.unix(), codeAttempts).Scan(&id, &email, &stored)
+			WHERE browser_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
+			hashSecret(browser), purposeLogin, s.unix(), codeAttempts).Scan(&id, &email, &stored)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -387,4 +508,199 @@ func (s *Store) FinishLoginCode(ctx context.Context, browser, code string) (stri
 		return "", ErrWrongCode
 	}
 	return email, err
+}
+
+// FinishSignupLink confirms a sign-up link, creating the account with its
+// hashed password (or returning the existing account without changing its
+// password).
+func (s *Store) FinishSignupLink(ctx context.Context, link string, register bool) (Account, bool, error) {
+	var accountID int64
+	var created bool
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var id int64
+		var email string
+		var pw sql.NullString
+		err := tx.QueryRowContext(ctx, `
+			SELECT id, email, password_hash FROM login_tokens
+			WHERE link_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
+			hashSecret(link), purposeSignup, s.unix(), codeAttempts).Scan(&id, &email, &pw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		accountID, created, err = s.completeSignupTx(ctx, tx, email, pw, register)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE login_tokens SET used_at = ? WHERE id = ?", s.unix(), id)
+		return err
+	})
+	if err != nil {
+		return Account{}, false, err
+	}
+	a, err := s.Account(ctx, accountID)
+	return a, created, err
+}
+
+// FinishSignupCode confirms a sign-up code in the browser that asked for it.
+func (s *Store) FinishSignupCode(ctx context.Context, browser, code string, register bool) (Account, bool, error) {
+	code = strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(code))
+	var accountID int64
+	var created, wrong bool
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var id int64
+		var email, stored string
+		var pw sql.NullString
+		err := tx.QueryRowContext(ctx, `
+			SELECT id, email, password_hash, code_hash FROM login_tokens
+			WHERE browser_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
+			hashSecret(browser), purposeSignup, s.unix(), codeAttempts).Scan(&id, &email, &pw, &stored)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if subtle.ConstantTimeCompare([]byte(stored), []byte(codeHash(browser, code))) != 1 {
+			wrong = true
+			_, err := tx.ExecContext(ctx, "UPDATE login_tokens SET attempts = attempts + 1 WHERE id = ?", id)
+			return err
+		}
+		accountID, created, err = s.completeSignupTx(ctx, tx, email, pw, register)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE login_tokens SET used_at = ? WHERE id = ?", s.unix(), id)
+		return err
+	})
+	if err == nil && wrong {
+		return Account{}, false, ErrWrongCode
+	}
+	if err != nil {
+		return Account{}, false, err
+	}
+	a, err := s.Account(ctx, accountID)
+	return a, created, err
+}
+
+func (s *Store) completeSignupTx(ctx context.Context, tx *sql.Tx, email string, pw sql.NullString, register bool) (int64, bool, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, "SELECT id FROM accounts WHERE email = ?", email).Scan(&id)
+	if err == nil {
+		return id, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, err
+	}
+	if !register {
+		return 0, false, ErrNotFound
+	}
+	res, err := tx.ExecContext(ctx,
+		"INSERT INTO accounts (email, password_hash, created_at) VALUES (?, ?, ?)", email, pw, s.unix())
+	if err != nil {
+		return 0, false, err
+	}
+	id, _ = res.LastInsertId()
+	if err := s.ensurePlayer(ctx, tx, id, email); err != nil {
+		return 0, false, err
+	}
+	return id, true, nil
+}
+
+// FinishResetLink uses a password-reset link to set a new password and
+// revokes every existing session on that account.
+func (s *Store) FinishResetLink(ctx context.Context, link, newPassword string) (Account, error) {
+	hash, err := HashPassword(newPassword)
+	if err != nil {
+		return Account{}, err
+	}
+	var accountID int64
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		var id int64
+		var email string
+		err := tx.QueryRowContext(ctx, `
+			SELECT id, email FROM login_tokens
+			WHERE link_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
+			hashSecret(link), purposeReset, s.unix(), codeAttempts).Scan(&id, &email)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		accountID, err = s.applyPasswordResetTx(ctx, tx, email, hash)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE login_tokens SET used_at = ? WHERE id = ?", s.unix(), id)
+		return err
+	})
+	if err != nil {
+		return Account{}, err
+	}
+	return s.Account(ctx, accountID)
+}
+
+// FinishResetCode uses a password-reset code from this browser to set a
+// new password and revokes every existing session on that account.
+func (s *Store) FinishResetCode(ctx context.Context, browser, code, newPassword string) (Account, error) {
+	hash, err := HashPassword(newPassword)
+	if err != nil {
+		return Account{}, err
+	}
+	code = strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(code))
+	var accountID int64
+	var wrong bool
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		var id int64
+		var email, stored string
+		err := tx.QueryRowContext(ctx, `
+			SELECT id, email, code_hash FROM login_tokens
+			WHERE browser_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
+			hashSecret(browser), purposeReset, s.unix(), codeAttempts).Scan(&id, &email, &stored)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if subtle.ConstantTimeCompare([]byte(stored), []byte(codeHash(browser, code))) != 1 {
+			wrong = true
+			_, err := tx.ExecContext(ctx, "UPDATE login_tokens SET attempts = attempts + 1 WHERE id = ?", id)
+			return err
+		}
+		accountID, err = s.applyPasswordResetTx(ctx, tx, email, hash)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE login_tokens SET used_at = ? WHERE id = ?", s.unix(), id)
+		return err
+	})
+	if err == nil && wrong {
+		return Account{}, ErrWrongCode
+	}
+	if err != nil {
+		return Account{}, err
+	}
+	return s.Account(ctx, accountID)
+}
+
+func (s *Store) applyPasswordResetTx(ctx context.Context, tx *sql.Tx, email, hash string) (int64, error) {
+	var accountID int64
+	err := tx.QueryRowContext(ctx, "SELECT id FROM accounts WHERE email = ?", email).Scan(&accountID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE accounts SET password_hash = ? WHERE id = ?", hash, accountID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE account_id = ?", accountID); err != nil {
+		return 0, err
+	}
+	return accountID, nil
 }

@@ -48,25 +48,28 @@ starts:
     http://<this server>:8420/setup?code=7PSG-J8SX
 ```
 
-Opening it creates the owner account: you enter your email address, and
-you're signed in. The code in the link is what stops anyone else on the
-network from claiming the server first. It's new on every start and
-stops working once setup is done.
+Opening it creates the owner account: you enter your email address and a
+password, and you're signed in. The code in the link is what stops
+anyone else on the network from claiming the server first. It's new on
+every start and stops working once setup is done.
 
-After that, people sign in with their email address. The server emails a
-link and a six-digit code (details in [security.md](security.md#accounts-and-signing-in)).
+After that, people sign in with their email and password, or with any
+configured provider (Google, GitHub), an emailed sign-in link, or an
+optional passkey.
 
-**Without email.** Leave `CROSSAVER_SMTP_URL` unset and the sign-in page
-explains that links come from the server instead. On the host, run:
+**Without email.** Leave `CROSSAVER_SMTP_URL` unset and password sign-in
+still works everywhere, including over plain HTTP on a home network. If
+you forget your password or want a one-time sign-in link, run on the
+host:
 
 ```sh
-crossaver-server login-link -data /var/lib/crossaver            # the owner
+crossaver-server reset-password -data /var/lib/crossaver        # reset owner's password
+crossaver-server login-link -data /var/lib/crossaver            # one-time sign-in link
 crossaver-server login-link -data /var/lib/crossaver ana@example.com
-docker exec crossaver /crossaver-server login-link              # Docker
+docker exec crossaver /crossaver-server reset-password          # Docker
 ```
 
-It prints a link that signs that account in once, within 15 minutes. It
-is also the way back in if you lose access to your email.
+Each prints a link that works once, within 15 minutes.
 
 **Email.** Any SMTP provider works. With
 `CROSSAVER_SMTP_URL=smtps://user:pass@smtp.example.com`, the server
@@ -74,16 +77,16 @@ connects with TLS. With `smtp://`, it requires STARTTLS, except to
 `localhost`, where a local relay can take mail in plain text. Characters
 like `@` in the user name or password go percent-encoded (`%40`).
 
-**Passkeys.** Once signed in, anyone can add a passkey on the Account
-page (and is offered one right after an email sign-in), then sign in
-with their device's fingerprint, face or screen lock. Browsers only
-allow passkeys on HTTPS pages or on `localhost`, and a passkey belongs to
-one domain, so the server offers them only when `CROSSAVER_URL` is an
-`https://` address, or `http://localhost:…`. A server reached as
-`http://192.168.1.20:8420` has no passkeys; put it behind a reverse
-proxy with HTTPS (see [security.md](security.md#not-covered-yet)) to get
-them. Changing the domain in `CROSSAVER_URL` later strands existing
-passkeys: they keep working only at the domain they were made on.
+**Passkeys.** Passkeys are optional. Once signed in, anyone can add one
+on the Settings page, then sign in with their device's fingerprint, face
+or screen lock. Browsers only allow passkeys on HTTPS pages or on
+`localhost`, and a passkey belongs to one domain, so the server offers
+them only when `CROSSAVER_URL` is an `https://` address, or
+`http://localhost:…`. A server reached as `http://192.168.1.20:8420` has
+no passkeys; put it behind a reverse proxy with HTTPS (see
+[security.md](security.md#not-covered-yet)) to get them. Changing the
+domain in `CROSSAVER_URL` later strands existing passkeys: they keep
+working only at the domain they were made on.
 
 **Google and GitHub.** Each needs an app registered with the provider,
 whose id and secret go in the variables above, and `CROSSAVER_URL` set:

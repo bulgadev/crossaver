@@ -42,10 +42,13 @@ var migrateV6 string
 //go:embed migrate_v7.sql
 var migrateV7 string
 
+//go:embed migrate_v8.sql
+var migrateV8 string
+
 // schemaVersion is the version this code writes. Older databases are
 // migrated one step at a time on open; a fresh database runs every step,
 // so the migrations are tested on every test run.
-const schemaVersion = 7
+const schemaVersion = 8
 
 // ErrNotFound is returned when a looked-up row does not exist.
 var ErrNotFound = errors.New("store: not found")
@@ -133,6 +136,8 @@ func (s *Store) migrate() error {
 				_, err = tx.ExecContext(ctx, migrateV6)
 			case 7:
 				_, err = tx.ExecContext(ctx, migrateV7)
+			case 8:
+				_, err = tx.ExecContext(ctx, migrateV8)
 			}
 			if err != nil {
 				return fmt.Errorf("store: migrate to version %d: %w", next, err)

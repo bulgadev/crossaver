@@ -142,19 +142,23 @@ func wantRedirect(t *testing.T, resp *http.Response, prefix string) {
 
 // setUp runs first-run setup and returns the owner's signed-in browser.
 func (s *site) setUp(email string) *http.Client {
+	return s.setUpWithPassword(email, "correct horse battery staple")
+}
+
+func (s *site) setUpWithPassword(email, password string) *http.Client {
 	s.t.Helper()
 	code, err := s.store.NewSetupCode(context.Background())
 	if err != nil {
 		s.t.Fatal(err)
 	}
 	b := s.browser()
-	resp, _ := s.post(b, "/setup", url.Values{"code": {code}, "email": {email}})
+	resp, _ := s.post(b, "/setup", url.Values{"code": {code}, "email": {email}, "password": {password}})
 	wantRedirect(s.t, resp, "/")
 	return b
 }
 
-var codeInEmail = regexp.MustCompile(`code on the sign-in page: (\d{3}) (\d{3})`)
-var linkInEmail = regexp.MustCompile(`/login/verify\?t=([A-Za-z0-9_-]+)`)
+var codeInEmail = regexp.MustCompile(`code on the (?:sign-in|confirmation|reset) page: (\d{3}) (\d{3})`)
+var linkInEmail = regexp.MustCompile(`/(?:login|signup|login/reset)/verify\?t=([A-Za-z0-9_-]+)`)
 
 func TestEverythingWaitsForSetup(t *testing.T) {
 	s := newSite(t, false)
@@ -164,9 +168,15 @@ func TestEverythingWaitsForSetup(t *testing.T) {
 	resp, _ = s.get(b, "/login")
 	wantRedirect(t, resp, "/setup")
 
-	resp, body := s.post(b, "/setup", url.Values{"code": {"AAAA-AAAA"}, "email": {"me@example.com"}})
+	resp, body := s.post(b, "/setup", url.Values{"code": {"AAAA-AAAA"}, "email": {"me@example.com"}, "password": {"longpassword"}})
 	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "setup code isn&#39;t right") {
 		t.Fatalf("wrong setup code: %d", resp.StatusCode)
+	}
+
+	code, _ := s.store.NewSetupCode(context.Background())
+	resp, body = s.post(b, "/setup", url.Values{"code": {code}, "email": {"me@example.com"}, "password": {"short"}})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "at least 8 characters") {
+		t.Fatalf("short setup password: %d", resp.StatusCode)
 	}
 
 	owner := s.setUp("me@example.com")
@@ -186,7 +196,7 @@ func TestSignInWithTheCode(t *testing.T) {
 	resp, _ := s.get(b, "/devices")
 	wantRedirect(t, resp, "/login?next=%2Fdevices")
 
-	_, body := s.post(b, "/login", url.Values{"email": {"Me@Example.com"}, "next": {"/devices"}})
+	_, body := s.post(b, "/login/email", url.Values{"email": {"Me@Example.com"}, "next": {"/devices"}})
 	if !strings.Contains(body, "Check your email") {
 		t.Fatal("no code page after asking for an email")
 	}
@@ -215,7 +225,7 @@ func TestSignInWithTheCode(t *testing.T) {
 func TestTheCodeOnlyWorksInTheBrowserThatAsked(t *testing.T) {
 	s := newSite(t, false)
 	s.setUp("me@example.com")
-	s.post(s.browser(), "/login", url.Values{"email": {"me@example.com"}})
+	s.post(s.browser(), "/login/email", url.Values{"email": {"me@example.com"}})
 	m := codeInEmail.FindStringSubmatch(s.mail.last(t, "me@example.com"))
 	resp, _ := s.post(s.browser(), "/login/code", url.Values{"code": {m[1] + m[2]}})
 	if resp.StatusCode == http.StatusSeeOther {
@@ -226,7 +236,7 @@ func TestTheCodeOnlyWorksInTheBrowserThatAsked(t *testing.T) {
 func TestSignInWithTheLinkInAnotherBrowser(t *testing.T) {
 	s := newSite(t, false)
 	s.setUp("me@example.com")
-	s.post(s.browser(), "/login", url.Values{"email": {"me@example.com"}})
+	s.post(s.browser(), "/login/email", url.Values{"email": {"me@example.com"}})
 	m := linkInEmail.FindStringSubmatch(s.mail.last(t, "me@example.com"))
 	if m == nil {
 		t.Fatal("no link in the email")
@@ -251,7 +261,7 @@ func TestClosedRegistration(t *testing.T) {
 	s := newSite(t, false)
 	s.setUp("me@example.com")
 	b := s.browser()
-	_, body := s.post(b, "/login", url.Values{"email": {"stranger@example.com"}})
+	_, body := s.post(b, "/login/email", url.Values{"email": {"stranger@example.com"}})
 	// Same page as for a real account, but no email goes out.
 	if !strings.Contains(body, "Check your email") {
 		t.Fatal("the page differs for unknown addresses")
@@ -265,7 +275,7 @@ func TestOpenRegistration(t *testing.T) {
 	s := newSite(t, true)
 	s.setUp("me@example.com")
 	b := s.browser()
-	s.post(b, "/login", url.Values{"email": {"new@example.com"}})
+	s.post(b, "/login/email", url.Values{"email": {"new@example.com"}})
 	m := codeInEmail.FindStringSubmatch(s.mail.last(t, "new@example.com"))
 	resp, _ := s.post(b, "/login/code", url.Values{"code": {m[1] + m[2]}})
 	wantRedirect(t, resp, "/")
@@ -366,7 +376,7 @@ func TestBlobsAreScopedToAccounts(t *testing.T) {
 	ownerToken := s.pairOver(owner, "My PC")
 
 	other := s.browser()
-	s.post(other, "/login", url.Values{"email": {"other@example.com"}})
+	s.post(other, "/login/email", url.Values{"email": {"other@example.com"}})
 	m := codeInEmail.FindStringSubmatch(s.mail.last(t, "other@example.com"))
 	s.post(other, "/login/code", url.Values{"code": {m[1] + m[2]}})
 	otherToken := s.pairOver(other, "Their PC")
@@ -417,4 +427,180 @@ func TestAndroidPairingShowsAppReturnLink(t *testing.T) {
 	if !strings.Contains(page, `href="crossaver://paired"`) {
 		t.Fatalf("android link page missing app return link:\n%s", page)
 	}
+}
+
+func TestSignInWithPassword(t *testing.T) {
+	s := newSite(t, false)
+	s.setUpWithPassword("me@example.com", "hunter2222")
+
+	b := s.browser()
+	resp, body := s.post(b, "/login", url.Values{"email": {"me@example.com"}, "password": {"wrongpass"}})
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "Incorrect email or password.") {
+		t.Fatalf("wrong password: %d", resp.StatusCode)
+	}
+
+	resp, _ = s.post(b, "/login", url.Values{"email": {"Me@Example.com"}, "password": {"hunter2222"}, "next": {"/devices"}})
+	wantRedirect(t, resp, "/devices")
+	if resp, _ := s.get(b, "/devices"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("after password sign-in: %d", resp.StatusCode)
+	}
+}
+
+func TestPasswordSignInRateLimit(t *testing.T) {
+	s := newSite(t, false)
+	s.setUpWithPassword("me@example.com", "hunter2222")
+
+	b := s.browser()
+	for range maxPasswordFailures {
+		resp, _ := s.post(b, "/login", url.Values{"email": {"me@example.com"}, "password": {"wrongpass"}})
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 before limit, got %d", resp.StatusCode)
+		}
+	}
+	resp, body := s.post(b, "/login", url.Values{"email": {"me@example.com"}, "password": {"hunter2222"}})
+	if resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(body, "Too many failed attempts") {
+		t.Fatalf("over limit: %d", resp.StatusCode)
+	}
+}
+
+func TestSignupWithEmailVerification(t *testing.T) {
+	s := newSite(t, true)
+	s.setUpWithPassword("owner@example.com", "owner-password")
+
+	b := s.browser()
+	// Too short password rejected before sending mail.
+	resp, body := s.post(b, "/signup", url.Values{"email": {"new@example.com"}, "password": {"short"}})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "at least 8 characters") {
+		t.Fatalf("short signup password: %d", resp.StatusCode)
+	}
+	if len(s.mail.sent["new@example.com"]) != 0 {
+		t.Fatal("email sent for invalid signup password")
+	}
+
+	// Valid signup sends confirmation email; account does not exist until confirmed.
+	resp, body = s.post(b, "/signup", url.Values{"email": {"New@Example.com"}, "password": {"secret-pass"}, "next": {"/devices"}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Check your email") {
+		t.Fatalf("signup submit: %d", resp.StatusCode)
+	}
+	if _, err := s.store.AccountByEmail(context.Background(), "new@example.com"); err == nil {
+		t.Fatal("account created before email confirmation")
+	}
+
+	// Token cannot be reused on the login endpoint.
+	mailBody := s.mail.last(t, "new@example.com")
+	linkMatch := linkInEmail.FindStringSubmatch(mailBody)
+	if linkMatch == nil {
+		t.Fatalf("no confirmation link in:\n%s", mailBody)
+	}
+	resp, _ = s.post(s.browser(), "/login/verify", url.Values{"t": {linkMatch[1]}})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("signup token accepted by login/verify: %d", resp.StatusCode)
+	}
+
+	// Confirm via 6-digit code in the asking browser.
+	codeMatch := codeInEmail.FindStringSubmatch(mailBody)
+	if codeMatch == nil {
+		t.Fatalf("no confirmation code in:\n%s", mailBody)
+	}
+	resp, _ = s.post(b, "/signup/code", url.Values{"code": {codeMatch[1] + codeMatch[2]}, "next": {"/devices"}})
+	wantRedirect(t, resp, "/devices")
+
+	// Signing out and signing back in with the chosen password works.
+	s.post(b, "/logout", nil)
+	resp, _ = s.post(b, "/login", url.Values{"email": {"new@example.com"}, "password": {"secret-pass"}})
+	wantRedirect(t, resp, "/")
+}
+
+func TestSignupDoesNotOverwriteExistingPassword(t *testing.T) {
+	s := newSite(t, true)
+	s.setUpWithPassword("owner@example.com", "original-password")
+
+	attacker := s.browser()
+	resp, body := s.post(attacker, "/signup", url.Values{"email": {"owner@example.com"}, "password": {"attacker-password"}})
+	// Same page as for a new address (no enumeration).
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Check your email") {
+		t.Fatalf("existing account signup: %d", resp.StatusCode)
+	}
+	mailBody := s.mail.last(t, "owner@example.com")
+	linkMatch := linkInEmail.FindStringSubmatch(mailBody)
+	if linkMatch == nil {
+		t.Fatalf("no link in:\n%s", mailBody)
+	}
+	// Even if the owner clicks the link, their password stays unchanged.
+	resp, _ = s.post(s.browser(), "/signup/verify", url.Values{"t": {linkMatch[1]}})
+	wantRedirect(t, resp, "/")
+
+	resp, _ = s.post(s.browser(), "/login", url.Values{"email": {"owner@example.com"}, "password": {"attacker-password"}})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("attacker password worked: %d", resp.StatusCode)
+	}
+	resp, _ = s.post(s.browser(), "/login", url.Values{"email": {"owner@example.com"}, "password": {"original-password"}})
+	wantRedirect(t, resp, "/")
+}
+
+func TestPasswordResetFlow(t *testing.T) {
+	s := newSite(t, false)
+	owner := s.setUpWithPassword("me@example.com", "old-password")
+
+	// Unknown address looks identical and sends no email.
+	_, body := s.post(s.browser(), "/login/reset", url.Values{"email": {"nobody@example.com"}})
+	if !strings.Contains(body, "Check your email") {
+		t.Fatal("reset page differs for unknown address")
+	}
+	if len(s.mail.sent["nobody@example.com"]) != 0 {
+		t.Fatal("reset email sent for unknown address")
+	}
+
+	// Known address gets a reset link; a too-short password doesn't burn the link.
+	b := s.browser()
+	s.post(b, "/login/reset", url.Values{"email": {"me@example.com"}})
+	mailBody := s.mail.last(t, "me@example.com")
+	linkMatch := linkInEmail.FindStringSubmatch(mailBody)
+	if linkMatch == nil {
+		t.Fatalf("no reset link in:\n%s", mailBody)
+	}
+	resp, _ := s.get(b, "/login/reset/verify?t="+linkMatch[1])
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("reset verify form: %d", resp.StatusCode)
+	}
+	resp, _ = s.post(b, "/login/reset/verify", url.Values{"t": {linkMatch[1]}, "password": {"short"}})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("short reset password: %d", resp.StatusCode)
+	}
+	resp, _ = s.post(b, "/login/reset/verify", url.Values{"t": {linkMatch[1]}, "password": {"brand-new-password"}})
+	wantRedirect(t, resp, "/")
+
+	// Old session was revoked; new password works, old password fails.
+	resp, _ = s.get(owner, "/devices")
+	wantRedirect(t, resp, "/login")
+	resp, _ = s.post(s.browser(), "/login", url.Values{"email": {"me@example.com"}, "password": {"old-password"}})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old password still works: %d", resp.StatusCode)
+	}
+	resp, _ = s.post(s.browser(), "/login", url.Values{"email": {"me@example.com"}, "password": {"brand-new-password"}})
+	wantRedirect(t, resp, "/")
+}
+
+func TestSettingsChangePassword(t *testing.T) {
+	s := newSite(t, false)
+	owner := s.setUpWithPassword("me@example.com", "first-password")
+	other := s.browser()
+	resp, _ := s.post(other, "/login", url.Values{"email": {"me@example.com"}, "password": {"first-password"}})
+	wantRedirect(t, resp, "/")
+
+	// Wrong current password is rejected.
+	resp, body := s.post(owner, "/settings/password", url.Values{"current": {"wrong-pass"}, "password": {"second-password"}})
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "Current password") {
+		t.Fatalf("wrong current password: %d", resp.StatusCode)
+	}
+
+	// Valid change keeps this browser signed in and signs out other browsers.
+	resp, _ = s.post(owner, "/settings/password", url.Values{"current": {"first-password"}, "password": {"second-password"}})
+	wantRedirect(t, resp, "/settings?did=password")
+	resp, body = s.get(owner, "/settings?did=password")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Password updated.") {
+		t.Fatalf("settings after password update: %d", resp.StatusCode)
+	}
+	resp, _ = s.get(other, "/devices")
+	wantRedirect(t, resp, "/login")
 }

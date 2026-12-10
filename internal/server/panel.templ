@@ -102,6 +102,17 @@ templ iconProblem() {
 
 // ----- Signing in -----
 
+templ passwordField(id, name, autocomplete string, isNew bool) {
+	<div class="pw-wrap">
+		if isNew {
+			<input id={ id } type="password" name={ name } autocomplete={ autocomplete } minlength="8" required/>
+		} else {
+			<input id={ id } type="password" name={ name } autocomplete={ autocomplete } required/>
+		}
+		<button type="button" class="link pw-toggle" data-password-toggle={ id } aria-pressed="false" hidden>Show</button>
+	</div>
+}
+
 templ setupPage(code, email, problem string) {
 	@page("Set up", "") {
 		<section class="box">
@@ -110,8 +121,11 @@ templ setupPage(code, email, problem string) {
 				<label for="code">Setup code</label>
 				<input id="code" name="code" value={ code } placeholder="K7QM-3XRA" autocomplete="off" class="mono" required/>
 				<p class="hint">It's in the server's log, next to the address of this page.</p>
-				<label for="email">Your email address</label>
+				<label for="email">Email</label>
 				<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus?={ code != "" }/>
+				<label for="password">Password</label>
+				@passwordField("password", "password", "new-password", true)
+				<p class="hint">At least 8 characters.</p>
 				if problem != "" {
 					@problemText(problem)
 				}
@@ -144,42 +158,108 @@ templ loginPage(o loginOptions, email, next, problem string) {
 						</a>
 					}
 				</div>
-				if o.Email {
-					<p class="divider"><span>or use your email</span></p>
-				}
+				<p class="divider"><span>or</span></p>
 			}
-			if o.Email {
-				<form method="post" action="/login" hx-boost="false">
-					<input type="hidden" name="next" value={ next }/>
-					<label for="email">Email address</label>
+			<form method="post" action="/login" hx-boost="false">
+				<input type="hidden" name="next" value={ next }/>
+				<label for="email">Email</label>
+				if o.Passkeys {
+					<input id="email" type="email" name="email" value={ email } autocomplete="email webauthn" required autofocus?={ len(o.Providers) == 0 }/>
+				} else {
+					<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus?={ len(o.Providers) == 0 }/>
+				}
+				<div class="label-row">
+					<label for="password">Password</label>
+					<a class="label-link" href="/login/reset">Forgot?</a>
+				</div>
+				@passwordField("password", "password", "current-password", false)
+				<button class="primary">Sign in</button>
+			</form>
+			if o.Email || o.Passkeys {
+				<div class="auth-alt" data-passkey-only?={ !o.Email } hidden?={ !o.Email }>
 					if o.Passkeys {
-						<input id="email" type="email" name="email" value={ email } autocomplete="email webauthn" required autofocus?={ len(o.Providers) == 0 }/>
-					} else {
-						<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus?={ len(o.Providers) == 0 }/>
+						<div data-passkey-only hidden>
+							<button type="button" class="link" data-passkey="signin" data-next={ next }>Use a passkey</button>
+							<p class="problem" data-passkey-status hidden></p>
+						</div>
 					}
-					<button class="primary">Email me a sign-in link</button>
+					if o.Email {
+						<a href={ templ.SafeURL("/login/email?next=" + url.QueryEscape(next)) }>Email me a sign-in link</a>
+					}
+				</div>
+			}
+		</section>
+		if o.Registration {
+			<p class="auth-switch">
+				No account?
+				<a href={ templ.SafeURL("/signup?next=" + url.QueryEscape(next)) }>Create one</a>
+			</p>
+		}
+	}
+}
+
+templ emailLoginPage(canEmail bool, email, next, problem string) {
+	@page("Sign in with email", "") {
+		<section class="box">
+			<h1>Sign in with email</h1>
+			if problem != "" {
+				@problemText(problem)
+			}
+			if canEmail {
+				<form method="post" action="/login/email" hx-boost="false">
+					<input type="hidden" name="next" value={ next }/>
+					<label for="email">Email</label>
+					<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus/>
+					<button class="primary">Send sign-in link</button>
 				</form>
-				if o.Passkeys {
-					<div class="passkey-alt" data-passkey-only hidden>
-						<button type="button" data-passkey="signin" data-next={ next }>Sign in with a passkey</button>
-						<p class="problem" data-passkey-status hidden></p>
-					</div>
-				}
 			} else {
-				// Without email, a passkey is the everyday way in, so it
-				// comes first, and the command line is the fallback.
-				if o.Passkeys {
-					<div data-passkey-only hidden>
-						<button type="button" class="primary" data-passkey="signin" data-next={ next }>Sign in with a passkey</button>
-						<p class="problem" data-passkey-status hidden></p>
-						<h2 class="then">No passkey on this device?</h2>
-					</div>
-				}
-				<p>This server can't send email, so sign-in links come from the server itself. On the machine that runs it, run:</p>
+				<p>This server can't send email. On the machine that runs it, run</p>
 				<pre>crossaver-server login-link</pre>
 				<p class="muted">It prints a link that signs you in once. With Docker, put <code>docker exec &lt;container&gt;</code> in front.</p>
 			}
 		</section>
+		<p class="auth-switch">
+			<a href={ templ.SafeURL("/login?next=" + url.QueryEscape(next)) }>Back to sign in</a>
+		</p>
+	}
+}
+
+templ signupPage(o loginOptions, email, next, problem string) {
+	@page("Create an account", "") {
+		<section class="box">
+			<h1>Create an account</h1>
+			if problem != "" {
+				@problemText(problem)
+			}
+			if len(o.Providers) > 0 {
+				<div class="providers">
+					for _, pr := range o.Providers {
+						<a class="button provider" href={ templ.SafeURL("/login/" + pr.ID + "?next=" + url.QueryEscape(next)) } hx-boost="false">
+							@providerLogo(pr.ID)
+							Continue with { pr.Name }
+						</a>
+					}
+				</div>
+				if o.Email {
+					<p class="divider"><span>or</span></p>
+				}
+			}
+			if o.Email {
+				<form method="post" action="/signup" hx-boost="false">
+					<input type="hidden" name="next" value={ next }/>
+					<label for="email">Email</label>
+					<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus?={ len(o.Providers) == 0 }/>
+					<label for="password">Password</label>
+					@passwordField("password", "password", "new-password", true)
+					<p class="hint">At least 8 characters.</p>
+					<button class="primary">Create account</button>
+				</form>
+			}
+		</section>
+		<p class="auth-switch">
+			Already have an account?
+			<a href={ templ.SafeURL("/login?next=" + url.QueryEscape(next)) }>Sign in</a>
+		</p>
 	}
 }
 
@@ -199,9 +279,9 @@ templ codePage(email, next, problem string) {
 		<section class="box">
 			<h1>Check your email</h1>
 			if email != "" {
-				<p>We sent a sign-in link to <strong>{ email }</strong>. Open it on any device, or type the code from the email here.</p>
+				<p>We sent a sign-in link to <strong>{ email }</strong>. Open it, or enter the code here.</p>
 			} else {
-				<p>Type the code from the sign-in email, or open the link in it.</p>
+				<p>Enter the code from the sign-in email, or open the link in it.</p>
 			}
 			<form method="post" action="/login/code" hx-boost="false">
 				<input type="hidden" name="next" value={ next }/>
@@ -212,7 +292,7 @@ templ codePage(email, next, problem string) {
 				}
 				<button class="primary">Sign in</button>
 			</form>
-			<p class="hint">Nothing arrived after a minute? Check spam, or <a href={ templ.SafeURL("/login?next=" + url.QueryEscape(next)) }>try another address</a>.</p>
+			<p class="hint">Nothing arrived after a minute? Check spam, or <a href={ templ.SafeURL("/login/email?next=" + url.QueryEscape(next)) }>try another address</a>.</p>
 		</section>
 	}
 }
@@ -230,20 +310,106 @@ templ verifyPage(token, next string) {
 	}
 }
 
-templ passkeyOfferPage(canEmail bool, next string) {
-	@page("Sign in faster", "") {
-		<section class="box" data-passkey-offer={ next }>
-			<h1>Sign in faster next time</h1>
-			if canEmail {
-				<p>Add a passkey and you'll sign in with this device's fingerprint, face or screen lock instead of waiting for an email.</p>
+templ signupCodePage(email, next, problem string) {
+	@page("Check your email", "") {
+		<section class="box">
+			<h1>Check your email</h1>
+			if email != "" {
+				<p>We sent a confirmation link to <strong>{ email }</strong>. Open it, or enter the code here.</p>
 			} else {
-				<p>Add a passkey and you'll sign in with this device's fingerprint, face or screen lock, with no command to run on the server.</p>
+				<p>Enter the code from the confirmation email, or open the link in it.</p>
 			}
-			<div data-passkey-only hidden>
-				<button type="button" class="primary" data-passkey="add" data-next={ next }>Add a passkey</button>
-				<p class="problem" data-passkey-status hidden></p>
-			</div>
-			<p><a href={ templ.SafeURL(next) }>Not now</a></p>
+			<form method="post" action="/signup/code" hx-boost="false">
+				<input type="hidden" name="next" value={ next }/>
+				<label for="code">Code</label>
+				<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123 456" class="mono code-input" required autofocus/>
+				if problem != "" {
+					@problemText(problem)
+				}
+				<button class="primary">Confirm account</button>
+			</form>
+			<p class="hint">Nothing arrived after a minute? Check spam, or <a href={ templ.SafeURL("/signup?next=" + url.QueryEscape(next)) }>start again</a>.</p>
+		</section>
+	}
+}
+
+templ signupVerifyPage(token, next string) {
+	@page("Confirm account", "") {
+		<section class="box">
+			<h1>Confirm your account</h1>
+			<form method="post" action="/signup/verify" hx-boost="false">
+				<input type="hidden" name="t" value={ token }/>
+				<input type="hidden" name="next" value={ next }/>
+				<button class="primary" autofocus>Confirm account</button>
+			</form>
+		</section>
+	}
+}
+
+templ resetRequestPage(canEmail bool, email, problem string) {
+	@page("Reset password", "") {
+		<section class="box">
+			<h1>Reset password</h1>
+			if problem != "" {
+				@problemText(problem)
+			}
+			if canEmail {
+				<form method="post" action="/login/reset" hx-boost="false">
+					<label for="email">Email</label>
+					<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus/>
+					<button class="primary">Send reset link</button>
+				</form>
+			} else {
+				<p>This server can't send email. On the machine that runs it, run</p>
+				<pre>crossaver-server reset-password</pre>
+				<p class="muted">It prints a link to set a new password. With Docker, put <code>docker exec &lt;container&gt;</code> in front.</p>
+			}
+		</section>
+		<p class="auth-switch">
+			<a href="/login">Back to sign in</a>
+		</p>
+	}
+}
+
+templ resetCodePage(email, problem string) {
+	@page("Check your email", "") {
+		<section class="box">
+			<h1>Check your email</h1>
+			if email != "" {
+				<p>We sent a reset link to <strong>{ email }</strong>. Open it, or enter the code and a new password here.</p>
+			} else {
+				<p>Enter the code from the email and a new password.</p>
+			}
+			<form method="post" action="/login/reset/code" hx-boost="false">
+				<label for="code">Code</label>
+				<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123 456" class="mono code-input" required autofocus/>
+				<label for="password">New password</label>
+				@passwordField("password", "password", "new-password", true)
+				<p class="hint">At least 8 characters.</p>
+				if problem != "" {
+					@problemText(problem)
+				}
+				<button class="primary">Set new password</button>
+			</form>
+			<p class="hint">Nothing arrived after a minute? Check spam, or <a href="/login/reset">try another address</a>.</p>
+		</section>
+	}
+}
+
+templ resetVerifyPage(token, problem string) {
+	@page("Set a new password", "") {
+		<section class="box">
+			<h1>Set a new password</h1>
+			<form method="post" action="/login/reset/verify" hx-boost="false">
+				<input type="hidden" name="t" value={ token }/>
+				<label for="password">New password</label>
+				@passwordField("password", "password", "new-password", true)
+				<p class="hint">At least 8 characters.</p>
+				if problem != "" {
+					@problemText(problem)
+				}
+				<button class="primary">Set new password</button>
+			</form>
 		</section>
 	}
 }
@@ -733,14 +899,26 @@ templ retroarchCreatedPage(name, webdavURL, secret string) {
 
 // ----- Settings -----
 
-templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []store.Identity, tokens []store.AccessToken) {
+templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []store.Identity, tokens []store.AccessToken, notice string) {
 	@page("Settings", "settings") {
 		<div class="pagehead">
 			<h1>Settings</h1>
 		</div>
+		if notice != "" {
+			<div class="undo"><p>{ notice }</p></div>
+		}
 		<section>
 			<h2>Email</h2>
 			<p>{ a.Email }</p>
+		</section>
+		<section>
+			<h2>Password</h2>
+			if a.HasPassword {
+				<a class="button" href="/settings/password">Change password</a>
+			} else {
+				<p class="muted">No password set.</p>
+				<a class="button" href="/settings/password">Set a password</a>
+			}
 		</section>
 		if len(ids) > 0 {
 			<section>
@@ -787,7 +965,7 @@ templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []sto
 								</td>
 								<td class="actions">
 									<form method="post" action={ templ.SafeURL("/passkeys/" + passkeyPathID(k) + "/remove") }
-										hx-confirm={ "Remove the passkey added on " + k.Name + "? It stops working here. Email sign-in still works." }>
+										hx-confirm={ "Remove the passkey added on " + k.Name + "? It stops working here." }>
 										<button>Remove</button>
 									</form>
 								</td>
@@ -848,6 +1026,48 @@ templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []sto
 			}
 			<a class="button" href="/settings/tokens/new">Create a token</a>
 		</section>
+	}
+}
+
+templ passwordPage(hasPassword bool, problem string) {
+	if hasPassword {
+		@page("Change password", "settings") {
+			<p class="crumbs"><a href="/settings">Settings</a></p>
+			<div class="pagehead">
+				<h1>Change password</h1>
+			</div>
+			<section class="narrow-section">
+				<form method="post" action="/settings/password" hx-boost="false">
+					<label for="current">Current password</label>
+					@passwordField("current", "current", "current-password", false)
+					<label for="password">New password</label>
+					@passwordField("password", "password", "new-password", true)
+					<p class="hint">At least 8 characters.</p>
+					if problem != "" {
+						@problemText(problem)
+					}
+					<button class="primary">Change password</button>
+				</form>
+			</section>
+		}
+	} else {
+		@page("Set a password", "settings") {
+			<p class="crumbs"><a href="/settings">Settings</a></p>
+			<div class="pagehead">
+				<h1>Set a password</h1>
+			</div>
+			<section class="narrow-section">
+				<form method="post" action="/settings/password" hx-boost="false">
+					<label for="password">New password</label>
+					@passwordField("password", "password", "new-password", true)
+					<p class="hint">At least 8 characters.</p>
+					if problem != "" {
+						@problemText(problem)
+					}
+					<button class="primary">Set password</button>
+				</form>
+			</section>
+		}
 	}
 }
 

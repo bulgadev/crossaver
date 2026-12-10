@@ -2,6 +2,7 @@
 //
 //	crossaver-server [-addr :8420] [-data ./data] [-url https://saves.example.com]
 //	crossaver-server login-link [-data ./data] [-url ...] [email]
+//	crossaver-server reset-password [-data ./data] [-url ...] [email]
 //
 // Settings also come from the environment: CROSSAVER_ADDR, CROSSAVER_DATA,
 // CROSSAVER_URL, CROSSAVER_SMTP_URL, CROSSAVER_MAIL_FROM,
@@ -51,7 +52,7 @@ func env(key, fallback string) string {
 
 func run(args []string) error {
 	cmd := "serve"
-	if len(args) > 0 && args[0] == "login-link" {
+	if len(args) > 0 && (args[0] == "login-link" || args[0] == "reset-password") {
 		cmd, args = args[0], args[1:]
 	}
 
@@ -97,6 +98,9 @@ func run(args []string) error {
 	ctx := context.Background()
 	if cmd == "login-link" {
 		return loginLink(ctx, st, shownURL, fs.Arg(0))
+	}
+	if cmd == "reset-password" {
+		return resetPasswordLink(ctx, st, shownURL, fs.Arg(0))
 	}
 
 	var mailer mail.Sender
@@ -238,6 +242,36 @@ func loginLink(ctx context.Context, st *store.Store, base, email string) error {
 		return err
 	}
 	fmt.Printf("Sign-in link for %s, good once for %d minutes:\n\n  %s/login/verify?t=%s\n\n",
+		a.Email, int(store.LoginTTL/time.Minute), base, url.QueryEscape(l.Link))
+	return nil
+}
+
+// resetPasswordLink prints a one-time password reset link for an account:
+// the owner's unless an address is given.
+func resetPasswordLink(ctx context.Context, st *store.Store, base, email string) error {
+	if need, err := st.NeedsSetup(ctx); err != nil {
+		return err
+	} else if need {
+		return errors.New("this server has no owner yet; start it and open the setup link it prints")
+	}
+	var a store.Account
+	var err error
+	if email != "" {
+		a, err = st.AccountByEmail(ctx, email)
+	} else {
+		a, err = st.Owner(ctx)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("no account uses %s", email)
+	}
+	if err != nil {
+		return err
+	}
+	l, err := st.StartPasswordReset(ctx, a.Email)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Password reset link for %s, good once for %d minutes:\n\n  %s/login/reset/verify?t=%s\n\n",
 		a.Email, int(store.LoginTTL/time.Minute), base, url.QueryEscape(l.Link))
 	return nil
 }

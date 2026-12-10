@@ -101,7 +101,7 @@ func TestHomepageWithOpenSignUps(t *testing.T) {
 	s := homeSite(t, true)
 	s.setUp("me@example.com")
 	_, body := s.get(s.browser(), "/")
-	if !strings.Contains(body, `href="/login">Create an account</a>`) {
+	if !strings.Contains(body, `href="/signup">Create an account</a>`) {
 		t.Fatal("no way to create an account")
 	}
 }
@@ -351,9 +351,13 @@ func TestPublicPagesWording(t *testing.T) {
 		s := homeSite(t, reg)
 		s.setUp("me@example.com")
 		s.getEventually("/download", "Version 0.1.0")
-		for _, path := range []string{"/", "/download"} {
+		for _, path := range []string{"/", "/download", "/login", "/login/email", "/login/reset"} {
 			_, body := s.get(s.browser(), path)
 			pages[fmt.Sprintf("%s (sign-ups %v)", path, reg)] = visibleText(body)
+		}
+		if reg {
+			_, body := s.get(s.browser(), "/signup")
+			pages["/signup"] = visibleText(body)
 		}
 	}
 	banned := regexp.MustCompile(`(?i)\b(delve|seamless(ly)?|robust|effortless(ly)?|unlock|unleash|elevate|empower|leverage|harness|game.changer|cutting.edge|revolutioni[sz]e|supercharge|serves as|stands as|boasts?|testament|tapestry|landscape|realm|pivotal|crucial|meticulous(ly)?|additionally|whether you're|say goodbye|it's not just|not just)\b`)

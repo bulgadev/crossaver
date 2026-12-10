@@ -168,20 +168,19 @@ func TestSignInWithAPasskey(t *testing.T) {
 	s := newPasskeySite(t)
 	owner := s.setUp("me@example.com")
 
-	// After setup, an account with no passkey is offered one.
+	// Passkeys are opt-in from Settings; email sign-in goes straight to next.
 	s.post(owner, "/logout", nil)
-	s.post(owner, "/login", url.Values{"email": {"me@example.com"}, "next": {"/devices"}})
+	s.post(owner, "/login/email", url.Values{"email": {"me@example.com"}, "next": {"/devices"}})
 	m := codeInEmail.FindStringSubmatch(s.mail.last(t, "me@example.com"))
 	resp, _ := s.post(owner, "/login/code", url.Values{"code": {m[1] + m[2]}, "next": {"/devices"}})
-	wantRedirect(t, resp, "/passkeys/offer?next=%2Fdevices")
-	_, page := s.get(owner, "/passkeys/offer?next=%2Fdevices")
-	if !strings.Contains(page, "Sign in faster next time") || !strings.Contains(page, `href="/devices"`) {
-		t.Fatal("the offer page lacks its text or its way out")
+	wantRedirect(t, resp, "/devices")
+	if loc := resp.Header.Get("Location"); loc != "/devices" {
+		t.Fatalf("email sign-in went to %s, want /devices", loc)
 	}
 
 	key := newAuthenticator(t, s.url)
 	s.addPasskey(owner, key)
-	_, page = s.get(owner, "/settings")
+	_, page := s.get(owner, "/settings")
 	if !strings.Contains(page, ">Passkey</td>") && !strings.Contains(page, ">Linux</td>") {
 		// Go's client sends no browser User-Agent, so the name falls back.
 		t.Fatalf("the account page doesn't list the passkey:\n%s", page)
@@ -193,16 +192,6 @@ func TestSignInWithAPasskey(t *testing.T) {
 	}
 	if resp, _ := s.get(b, "/devices"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("signed in with a passkey, the panel answers %d", resp.StatusCode)
-	}
-
-	// With a passkey, an email sign-in goes straight on.
-	s.post(owner, "/logout", nil)
-	s.post(owner, "/login", url.Values{"email": {"me@example.com"}})
-	m = codeInEmail.FindStringSubmatch(s.mail.last(t, "me@example.com"))
-	resp, _ = s.post(owner, "/login/code", url.Values{"code": {m[1] + m[2]}})
-	wantRedirect(t, resp, "/")
-	if loc := resp.Header.Get("Location"); loc != "/" {
-		t.Fatalf("email sign-in with a passkey went to %s", loc)
 	}
 }
 

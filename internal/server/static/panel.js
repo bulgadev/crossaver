@@ -48,3 +48,21 @@
     }
   });
 })();
+
+// Show/hide buttons on password fields. Hidden without JavaScript.
+(() => {
+  "use strict";
+  const show = () => document.querySelectorAll("[data-password-toggle]").forEach((b) => (b.hidden = false));
+  document.addEventListener("DOMContentLoaded", show);
+  document.addEventListener("htmx:load", show);
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-password-toggle]");
+    if (!button) return;
+    const input = document.getElementById(button.dataset.passwordToggle);
+    if (!input) return;
+    const revealed = input.type === "password";
+    input.type = revealed ? "text" : "password";
+    button.textContent = revealed ? "Hide" : "Show";
+    button.setAttribute("aria-pressed", revealed ? "true" : "false");
+  });
+})();

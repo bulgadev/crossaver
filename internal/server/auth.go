@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bulgadev/crossaver/internal/store"
@@ -14,10 +15,13 @@ import (
 
 // Signing in to the panel.
 //
-// Someone types their email; the server sends a link and a six-digit code.
-// The link works in any browser, the code only in the browser that asked
-// (it holds the matching secret in a cookie), which makes the code safe to
-// keep short. Either one, used once, starts a 30-day session.
+// Accounts sign in with an email and password by default. When configured,
+// Google, GitHub, passkeys and emailed one-time links/codes work alongside
+// passwords as alternatives.
+//
+// An emailed link works in any browser; a six-digit code works only in the
+// browser that asked (it holds the matching secret in a cookie), which makes
+// the code safe to keep short.
 //
 // A fresh server has no accounts. Its log prints a setup link with a
 // one-time code; whoever opens it creates the owner account.
@@ -25,17 +29,98 @@ import (
 const (
 	sessionCookie = "crossaver_session"
 	loginCookie   = "crossaver_login"
+	signupCookie  = "crossaver_signup"
+	resetCookie   = "crossaver_reset"
+
+	maxPasswordFailures = 10
+	passwordLockWindow  = 15 * time.Minute
+	maxTrackedEmails    = 10_000
 )
 
-// loginOptions says which ways in the sign-in page offers.
+// loginOptions says which ways in the sign-in and sign-up pages offer.
 type loginOptions struct {
-	Passkeys  bool
-	Email     bool
-	Providers []*OAuthProvider
+	Passkeys     bool
+	Email        bool
+	Registration bool
+	Providers    []*OAuthProvider
 }
 
 func (p *panel) loginOptions() loginOptions {
-	return loginOptions{Passkeys: p.keys != nil, Email: p.Mail != nil, Providers: p.Providers}
+	return loginOptions{
+		Passkeys:     p.keys != nil,
+		Email:        p.Mail != nil,
+		Registration: p.Registration,
+		Providers:    p.Providers,
+	}
+}
+
+// passwordLimiter slows down repeated wrong passwords per email address.
+// Kept in memory so failed guesses never write to SQLite.
+type passwordLimiter struct {
+	mu       sync.Mutex
+	failures map[string][]time.Time
+}
+
+func newPasswordLimiter() *passwordLimiter {
+	return &passwordLimiter{failures: map[string][]time.Time{}}
+}
+
+func (l *passwordLimiter) blocked(email string) bool {
+	if l == nil || email == "" {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cutoff := time.Now().Add(-passwordLockWindow)
+	times := pruneTimes(l.failures[email], cutoff)
+	if len(times) == 0 {
+		delete(l.failures, email)
+		return false
+	}
+	l.failures[email] = times
+	return len(times) >= maxPasswordFailures
+}
+
+func (l *passwordLimiter) fail(email string) {
+	if l == nil || email == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	cutoff := now.Add(-passwordLockWindow)
+	if len(l.failures) >= maxTrackedEmails {
+		for k, v := range l.failures {
+			if kept := pruneTimes(v, cutoff); len(kept) == 0 {
+				delete(l.failures, k)
+			} else {
+				l.failures[k] = kept
+			}
+		}
+		if len(l.failures) >= maxTrackedEmails {
+			return
+		}
+	}
+	l.failures[email] = append(pruneTimes(l.failures[email], cutoff), now)
+}
+
+func (l *passwordLimiter) reset(email string) {
+	if l == nil || email == "" {
+		return
+	}
+	l.mu.Lock()
+	delete(l.failures, email)
+	l.mu.Unlock()
+}
+
+func pruneTimes(in []time.Time, cutoff time.Time) []time.Time {
+	out := in[:0]
+	for _, t := range in {
+		if t.After(cutoff) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (p *panel) secure(r *http.Request) bool {
@@ -133,30 +218,33 @@ func (p *panel) setSession(w http.ResponseWriter, r *http.Request, a store.Accou
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: p.secure(r),
 	})
 	http.SetCookie(w, &http.Cookie{Name: loginCookie, Value: "", Path: "/login", MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: signupCookie, Value: "", Path: "/signup", MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: resetCookie, Value: "", Path: "/login/reset", MaxAge: -1})
 	p.Log.Info("signed in", "account", a.ID)
 	return nil
 }
 
-// startSession signs in after setup or an email, then goes to next. If
-// the account could use a passkey and has none, it offers one first.
+// startSession signs in and goes straight to next.
 func (p *panel) startSession(w http.ResponseWriter, r *http.Request, a store.Account, next string) {
 	if err := p.setSession(w, r, a); err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	next = safeNext(next)
-	if p.keys != nil {
-		keys, err := p.Store.Passkeys(r.Context(), a.ID)
-		if err != nil {
-			p.fail(w, r, err)
-			return
-		}
-		if len(keys) == 0 {
-			next = "/passkeys/offer?next=" + url.QueryEscape(next)
-		}
-	}
-	http.Redirect(w, r, next, http.StatusSeeOther)
+	http.Redirect(w, r, safeNext(next), http.StatusSeeOther)
 }
+
+func passwordProblem(err error) string {
+	switch {
+	case errors.Is(err, store.ErrPasswordTooShort):
+		return fmt.Sprintf("Use at least %d characters.", store.MinPasswordLen)
+	case errors.Is(err, store.ErrPasswordTooLong):
+		return "That password is too long."
+	default:
+		return ""
+	}
+}
+
+// ----- First-run setup -----
 
 func (p *panel) setupForm(w http.ResponseWriter, r *http.Request) {
 	if need, err := p.Store.NeedsSetup(r.Context()); err != nil || !need {
@@ -176,7 +264,7 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	code, email := r.FormValue("code"), r.FormValue("email")
+	code, email, password := r.FormValue("code"), r.FormValue("email"), r.FormValue("password")
 	if !p.Store.CheckSetupCode(ctx, code) {
 		time.Sleep(500 * time.Millisecond)
 		w.WriteHeader(http.StatusUnauthorized)
@@ -184,21 +272,34 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 			"That setup code isn't right. The server prints the current one in its log each time it starts."))
 		return
 	}
-	a, err := p.Store.ClaimOwner(ctx, email)
+	if _, err := store.NormalizeEmail(email); err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, setupPage(code, email, "Enter a valid email address."))
+		return
+	}
+	if err := store.ValidatePassword(password); err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, setupPage(code, email, passwordProblem(err)))
+		return
+	}
+	a, err := p.Store.ClaimOwnerWithPassword(ctx, email, password)
 	switch {
 	case errors.Is(err, store.ErrSetupDone):
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	case errors.Is(err, store.ErrEmailTaken):
+		w.WriteHeader(http.StatusConflict)
 		p.render(w, r, setupPage(code, email, "Another account already uses that address."))
 		return
 	case err != nil:
-		p.render(w, r, setupPage(code, email, "That doesn't look like an email address."))
+		p.fail(w, r, err)
 		return
 	}
 	p.Log.Info("setup finished", "account", a.ID)
 	p.startSession(w, r, a, "/")
 }
+
+// ----- Password sign-in -----
 
 func (p *panel) loginForm(w http.ResponseWriter, r *http.Request) {
 	if need, err := p.Store.NeedsSetup(r.Context()); err == nil && need {
@@ -208,28 +309,71 @@ func (p *panel) loginForm(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, loginPage(p.loginOptions(), "", safeNext(r.URL.Query().Get("next")), ""))
 }
 
-func (p *panel) login(w http.ResponseWriter, r *http.Request) {
+func (p *panel) loginPassword(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !sameOrigin(r) {
 		http.Error(w, "cross-origin request refused", http.StatusForbidden)
 		return
 	}
 	next := safeNext(r.FormValue("next"))
-	email, err := store.NormalizeEmail(r.FormValue("email"))
-	if err != nil {
-		p.render(w, r, loginPage(p.loginOptions(), r.FormValue("email"), next, "That doesn't look like an email address."))
+	rawEmail := r.FormValue("email")
+	password := r.FormValue("password")
+
+	normEmail, _ := store.NormalizeEmail(rawEmail)
+	if p.pwLimit.blocked(normEmail) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		p.render(w, r, loginPage(p.loginOptions(), rawEmail, next,
+			"Too many failed attempts. Wait a few minutes, or reset your password."))
 		return
 	}
+	a, err := p.Store.AuthenticatePassword(ctx, rawEmail, password)
+	if errors.Is(err, store.ErrInvalidCredentials) {
+		p.pwLimit.fail(normEmail)
+		w.WriteHeader(http.StatusUnauthorized)
+		p.render(w, r, loginPage(p.loginOptions(), rawEmail, next, "Incorrect email or password."))
+		return
+	}
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	p.pwLimit.reset(a.Email)
+	p.startSession(w, r, a, next)
+}
+
+// ----- Email link / code sign-in (secondary) -----
+
+func (p *panel) emailLoginForm(w http.ResponseWriter, r *http.Request) {
+	if need, err := p.Store.NeedsSetup(r.Context()); err == nil && need {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
+	p.render(w, r, emailLoginPage(p.Mail != nil, "", safeNext(r.URL.Query().Get("next")), ""))
+}
+
+func (p *panel) emailLogin(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return
+	}
+	next := safeNext(r.FormValue("next"))
 	if p.Mail == nil {
-		p.render(w, r, loginPage(p.loginOptions(), email, next, ""))
+		p.render(w, r, emailLoginPage(false, "", next, ""))
+		return
+	}
+	email, err := store.NormalizeEmail(r.FormValue("email"))
+	if err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, emailLoginPage(true, r.FormValue("email"), next, "Enter a valid email address."))
 		return
 	}
 
 	l, err := p.Store.StartLogin(ctx, email)
 	if errors.Is(err, store.ErrRateLimited) {
 		w.WriteHeader(http.StatusTooManyRequests)
-		p.render(w, r, loginPage(p.loginOptions(), email, next,
-			"That address has been sent five sign-in emails in the last hour. Use the newest one, or try again later."))
+		p.render(w, r, emailLoginPage(true, email, next,
+			"Too many emails sent to that address. Use the newest one, or try again later."))
 		return
 	}
 	if err != nil {
@@ -253,8 +397,8 @@ func (p *panel) login(w http.ResponseWriter, r *http.Request) {
 		if err := p.Mail.Send(ctx, email, "Your crossaver sign-in link", loginEmail(link, l.Code)); err != nil {
 			p.Log.Error("sending sign-in email", "error", err)
 			w.WriteHeader(http.StatusBadGateway)
-			p.render(w, r, loginPage(p.loginOptions(), email, next,
-				"The server couldn't send the email. Its log has the details; try again in a minute."))
+			p.render(w, r, emailLoginPage(true, email, next,
+				"The server couldn't send the email. Try again in a minute."))
 			return
 		}
 	}
@@ -289,19 +433,19 @@ func (p *panel) code(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.FormValue("next"))
 	c, err := r.Cookie(loginCookie)
 	if err != nil {
-		p.render(w, r, loginPage(p.loginOptions(), "", next,
-			"This browser didn't ask for that code. Enter your email here to get a new one, or use the link in the email."))
+		p.render(w, r, emailLoginPage(p.Mail != nil, "", next,
+			"This browser didn't ask for that code. Enter your email to get a new one, or use the link in the email."))
 		return
 	}
 	email, err := p.Store.FinishLoginCode(r.Context(), c.Value, r.FormValue("code"))
 	switch {
 	case errors.Is(err, store.ErrWrongCode):
 		w.WriteHeader(http.StatusUnauthorized)
-		p.render(w, r, codePage("", next, "That code isn't right. It's the six digits in the email."))
+		p.render(w, r, codePage("", next, "That code isn't right. Check the six digits in the email."))
 	case errors.Is(err, store.ErrNotFound):
 		w.WriteHeader(http.StatusUnauthorized)
-		p.render(w, r, loginPage(p.loginOptions(), "", next,
-			"That sign-in has expired, was already used, or had too many wrong codes. Ask for a new email."))
+		p.render(w, r, emailLoginPage(p.Mail != nil, "", next,
+			"That sign-in expired, was already used, or had too many wrong codes. Ask for a new email."))
 	case err != nil:
 		p.fail(w, r, err)
 	default:
@@ -327,7 +471,7 @@ func (p *panel) verify(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, store.ErrNotFound) {
 		w.WriteHeader(http.StatusUnauthorized)
 		p.render(w, r, loginPage(p.loginOptions(), "", next,
-			"That link has expired or was already used. Links work once, for 15 minutes. Ask for a new one here."))
+			"That link has expired or was already used. Links work once, for 15 minutes."))
 		return
 	}
 	if err != nil {
@@ -350,7 +494,7 @@ func (p *panel) finishLogin(w http.ResponseWriter, r *http.Request, email, next 
 	if errors.Is(err, store.ErrNotFound) {
 		w.WriteHeader(http.StatusForbidden)
 		p.render(w, r, loginPage(p.loginOptions(), email, next,
-			"There's no account for that address on this server, and it isn't taking new ones. Ask the person who runs it."))
+			"There's no account for that address on this server, and it isn't taking new ones."))
 		return
 	}
 	if err != nil {
@@ -358,6 +502,376 @@ func (p *panel) finishLogin(w http.ResponseWriter, r *http.Request, email, next 
 		return
 	}
 	p.startSession(w, r, a, next)
+}
+
+// ----- Sign-up (email + password, verified by email) -----
+
+func (p *panel) signupForm(w http.ResponseWriter, r *http.Request) {
+	if need, err := p.Store.NeedsSetup(r.Context()); err == nil && need {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
+	if !p.Registration {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	p.render(w, r, signupPage(p.loginOptions(), "", safeNext(r.URL.Query().Get("next")), ""))
+}
+
+func (p *panel) signup(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return
+	}
+	if !p.Registration || p.Mail == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	next := safeNext(r.FormValue("next"))
+	email, err := store.NormalizeEmail(r.FormValue("email"))
+	if err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, signupPage(p.loginOptions(), r.FormValue("email"), next, "Enter a valid email address."))
+		return
+	}
+	password := r.FormValue("password")
+	if err := store.ValidatePassword(password); err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, signupPage(p.loginOptions(), email, next, passwordProblem(err)))
+		return
+	}
+
+	// If an account already exists, discard the submitted password so an
+	// attacker can never overwrite someone else's password. The email lets
+	// the real owner sign in instead, and the page looks identical either way.
+	_, err = p.Store.AccountByEmail(ctx, email)
+	exists := err == nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		p.fail(w, r, err)
+		return
+	}
+	var pwHash string
+	if !exists {
+		pwHash, err = store.HashPassword(password)
+		if err != nil {
+			p.fail(w, r, err)
+			return
+		}
+	}
+
+	l, err := p.Store.StartSignup(ctx, email, pwHash)
+	if errors.Is(err, store.ErrRateLimited) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		p.render(w, r, signupPage(p.loginOptions(), email, next,
+			"Too many emails sent to that address. Use the newest one, or try again later."))
+		return
+	}
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+
+	link := p.BaseURL + "/signup/verify?t=" + url.QueryEscape(l.Link)
+	if next != "/" {
+		link += "&next=" + url.QueryEscape(next)
+	}
+	subject := "Confirm your crossaver account"
+	body := signupEmail(link, l.Code)
+	if exists {
+		subject = "Your crossaver account"
+		body = existingAccountEmail(link, l.Code)
+	}
+	if err := p.Mail.Send(ctx, email, subject, body); err != nil {
+		p.Log.Error("sending sign-up email", "error", err)
+		w.WriteHeader(http.StatusBadGateway)
+		p.render(w, r, signupPage(p.loginOptions(), email, next,
+			"The server couldn't send the email. Try again in a minute."))
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: signupCookie, Value: l.Browser, Path: "/signup", MaxAge: int(store.LoginTTL / time.Second),
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: p.secure(r),
+	})
+	p.render(w, r, signupCodePage(email, next, ""))
+}
+
+func signupEmail(link, code string) string {
+	return fmt.Sprintf(`To finish creating your crossaver account, open this link:
+
+%s
+
+Or type this code on the confirmation page: %s %s
+
+The link and the code work once, for 15 minutes. If you didn't ask to
+create an account, you can ignore this email.
+`, link, code[:3], code[3:])
+}
+
+func existingAccountEmail(link, code string) string {
+	return fmt.Sprintf(`Someone asked to create a crossaver account with this address, which
+already has one.
+
+If that was you, sign in with this link:
+
+%s
+
+Or type this code on the confirmation page: %s %s
+
+Your password hasn't changed. If you didn't ask for this, you can ignore
+this email.
+`, link, code[:3], code[3:])
+}
+
+func (p *panel) signupCodeForm(w http.ResponseWriter, r *http.Request) {
+	p.render(w, r, signupCodePage("", safeNext(r.URL.Query().Get("next")), ""))
+}
+
+func (p *panel) signupCode(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return
+	}
+	next := safeNext(r.FormValue("next"))
+	c, err := r.Cookie(signupCookie)
+	if err != nil {
+		p.render(w, r, signupPage(p.loginOptions(), "", next,
+			"This browser didn't ask for that code. Fill in the form again, or use the link in the email."))
+		return
+	}
+	a, created, err := p.Store.FinishSignupCode(r.Context(), c.Value, r.FormValue("code"), p.Registration)
+	switch {
+	case errors.Is(err, store.ErrWrongCode):
+		w.WriteHeader(http.StatusUnauthorized)
+		p.render(w, r, signupCodePage("", next, "That code isn't right. Check the six digits in the email."))
+	case errors.Is(err, store.ErrNotFound):
+		w.WriteHeader(http.StatusUnauthorized)
+		p.render(w, r, signupPage(p.loginOptions(), "", next,
+			"That confirmation expired, was already used, or had too many wrong codes. Start again."))
+	case err != nil:
+		p.fail(w, r, err)
+	default:
+		if created {
+			p.Log.Info("account created", "account", a.ID)
+		}
+		p.startSession(w, r, a, next)
+	}
+}
+
+func (p *panel) signupVerifyForm(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	p.render(w, r, signupVerifyPage(q.Get("t"), safeNext(q.Get("next"))))
+}
+
+func (p *panel) signupVerify(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return
+	}
+	next := safeNext(r.FormValue("next"))
+	a, created, err := p.Store.FinishSignupLink(r.Context(), r.FormValue("t"), p.Registration)
+	if errors.Is(err, store.ErrNotFound) {
+		w.WriteHeader(http.StatusUnauthorized)
+		p.render(w, r, loginPage(p.loginOptions(), "", next,
+			"That confirmation link has expired or was already used."))
+		return
+	}
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	if created {
+		p.Log.Info("account created", "account", a.ID)
+	}
+	p.startSession(w, r, a, next)
+}
+
+// ----- Password reset -----
+
+func (p *panel) resetForm(w http.ResponseWriter, r *http.Request) {
+	if need, err := p.Store.NeedsSetup(r.Context()); err == nil && need {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
+	p.render(w, r, resetRequestPage(p.Mail != nil, "", ""))
+}
+
+func (p *panel) reset(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return
+	}
+	if p.Mail == nil {
+		p.render(w, r, resetRequestPage(false, "", ""))
+		return
+	}
+	email, err := store.NormalizeEmail(r.FormValue("email"))
+	if err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, resetRequestPage(true, r.FormValue("email"), "Enter a valid email address."))
+		return
+	}
+
+	l, err := p.Store.StartPasswordReset(ctx, email)
+	if errors.Is(err, store.ErrRateLimited) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		p.render(w, r, resetRequestPage(true, email,
+			"Too many emails sent to that address. Use the newest one, or try again later."))
+		return
+	}
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+
+	_, err = p.Store.AccountByEmail(ctx, email)
+	known := err == nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		p.fail(w, r, err)
+		return
+	}
+	if known {
+		link := p.BaseURL + "/login/reset/verify?t=" + url.QueryEscape(l.Link)
+		if err := p.Mail.Send(ctx, email, "Reset your crossaver password", resetEmail(link, l.Code)); err != nil {
+			p.Log.Error("sending password reset email", "error", err)
+			w.WriteHeader(http.StatusBadGateway)
+			p.render(w, r, resetRequestPage(true, email,
+				"The server couldn't send the email. Try again in a minute."))
+			return
+		}
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: resetCookie, Value: l.Browser, Path: "/login/reset", MaxAge: int(store.LoginTTL / time.Second),
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: p.secure(r),
+	})
+	p.render(w, r, resetCodePage(email, ""))
+}
+
+func resetEmail(link, code string) string {
+	return fmt.Sprintf(`To set a new crossaver password, open this link:
+
+%s
+
+Or type this code on the reset page: %s %s
+
+The link and the code work once, for 15 minutes. If you didn't ask to
+reset your password, you can ignore this email.
+`, link, code[:3], code[3:])
+}
+
+func (p *panel) resetCode(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return
+	}
+	c, err := r.Cookie(resetCookie)
+	if err != nil {
+		p.render(w, r, resetRequestPage(p.Mail != nil, "",
+			"This browser didn't ask for that code. Enter your email to get a new one, or use the link in the email."))
+		return
+	}
+	password := r.FormValue("password")
+	if err := store.ValidatePassword(password); err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, resetCodePage("", passwordProblem(err)))
+		return
+	}
+	a, err := p.Store.FinishResetCode(r.Context(), c.Value, r.FormValue("code"), password)
+	switch {
+	case errors.Is(err, store.ErrWrongCode):
+		w.WriteHeader(http.StatusUnauthorized)
+		p.render(w, r, resetCodePage("", "That code isn't right. Check the six digits in the email."))
+	case errors.Is(err, store.ErrNotFound):
+		w.WriteHeader(http.StatusUnauthorized)
+		p.render(w, r, resetRequestPage(p.Mail != nil, "",
+			"That reset expired, was already used, or had too many wrong codes. Ask for a new email."))
+	case err != nil:
+		p.fail(w, r, err)
+	default:
+		p.pwLimit.reset(a.Email)
+		p.Log.Info("password reset", "account", a.ID)
+		p.startSession(w, r, a, "/")
+	}
+}
+
+func (p *panel) resetVerifyForm(w http.ResponseWriter, r *http.Request) {
+	p.render(w, r, resetVerifyPage(r.URL.Query().Get("t"), ""))
+}
+
+func (p *panel) resetVerify(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return
+	}
+	token := r.FormValue("t")
+	password := r.FormValue("password")
+	if err := store.ValidatePassword(password); err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, resetVerifyPage(token, passwordProblem(err)))
+		return
+	}
+	a, err := p.Store.FinishResetLink(r.Context(), token, password)
+	if errors.Is(err, store.ErrNotFound) {
+		w.WriteHeader(http.StatusUnauthorized)
+		p.render(w, r, resetRequestPage(p.Mail != nil, "",
+			"That reset link has expired or was already used."))
+		return
+	}
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	p.pwLimit.reset(a.Email)
+	p.Log.Info("password reset", "account", a.ID)
+	p.startSession(w, r, a, "/")
+}
+
+// ----- Settings: password -----
+
+func (p *panel) passwordForm(w http.ResponseWriter, r *http.Request, a store.Account) {
+	p.render(w, r, passwordPage(a.HasPassword, ""))
+}
+
+func (p *panel) updatePassword(w http.ResponseWriter, r *http.Request, a store.Account) {
+	ctx := r.Context()
+	if a.HasPassword {
+		if p.pwLimit.blocked(a.Email) {
+			w.WriteHeader(http.StatusTooManyRequests)
+			p.render(w, r, passwordPage(true, "Too many failed attempts. Wait a few minutes and try again."))
+			return
+		}
+		ok, err := p.Store.CheckPassword(ctx, a.ID, r.FormValue("current"))
+		if err != nil {
+			p.fail(w, r, err)
+			return
+		}
+		if !ok {
+			p.pwLimit.fail(a.Email)
+			w.WriteHeader(http.StatusUnauthorized)
+			p.render(w, r, passwordPage(true, "Current password isn't right."))
+			return
+		}
+		p.pwLimit.reset(a.Email)
+	}
+	next := r.FormValue("password")
+	if err := store.ValidatePassword(next); err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, passwordPage(a.HasPassword, passwordProblem(err)))
+		return
+	}
+	if err := p.Store.SetPassword(ctx, a.ID, next); err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		if err := p.Store.DeleteOtherSessions(ctx, a.ID, c.Value); err != nil {
+			p.fail(w, r, err)
+			return
+		}
+	}
+	p.Log.Info("password updated", "account", a.ID)
+	http.Redirect(w, r, "/settings?did=password", http.StatusSeeOther)
 }
 
 func (p *panel) logout(w http.ResponseWriter, r *http.Request, _ store.Account) {

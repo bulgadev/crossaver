@@ -118,6 +118,8 @@ main.single > .brand { display: block; margin-bottom: 20px; }
 .box h1 { font-size: 22px; margin-bottom: 12px; }
 
 .pagehead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.pagehead-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.empty-actions { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .pagehead h1 .sub { color: var(--text-2); font-weight: 400; font-size: 18px; margin-left: 8px; }
 .crumbs { margin: 0 0 4px; font-size: 13px; }
 .crumbs a::after { content: "/"; color: var(--text-2); margin: 0 6px; }
@@ -186,9 +188,21 @@ form { margin: 0; }
 .button.provider .logo { width: 18px; height: 18px; }
 p.divider { display: flex; align-items: center; gap: 12px; color: var(--text-2); font-size: 13px; margin: 16px 0 0; }
 p.divider::before, p.divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
-.passkey-alt { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
-.passkey-alt button { width: 100%; }
-[data-passkey-only] > button.primary { width: 100%; }
+.label-row { display: flex; align-items: baseline; justify-content: space-between; margin: 12px 0 4px; }
+.label-row label { margin: 0; }
+.label-link { font-size: 13px; }
+.pw-wrap { position: relative; }
+.pw-wrap:has(.pw-toggle:not([hidden])) input { padding-right: 54px; }
+.pw-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--text-2); }
+.pw-toggle:hover { color: var(--text); }
+.auth-alt {
+  margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 13px;
+}
+.auth-alt[hidden] { display: none; }
+.auth-alt [data-passkey-only][hidden] { display: none; }
+.auth-switch { margin: 16px 0 0; text-align: center; color: var(--text-2); font-size: 13px; }
+.auth-switch a { margin-left: 4px; }
 h2.then { margin: 24px 0 8px; }
 
 /* ----- States ----- */

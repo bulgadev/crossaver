@@ -49,10 +49,12 @@ home install, with different settings. There's no hosted-only code
 path, so self-hosters get everything. Even the homepage is a setting
 ([homepage.md](homepage.md)).
 
-## No passwords
+## Passwords first, passkeys optional
 
-People sign in with an emailed link or code, a passkey, or Google or
-GitHub. There's no password to leak, reuse or reset
+People sign in with an email and password by default, with Google,
+GitHub, emailed sign-in links and passkeys as alternatives. Passkeys
+require HTTPS and platform setup that trip up everyday users and local
+LAN installs, so they stay opt-in under Settings
 ([security.md](security.md#accounts-and-signing-in)).
 
 ## Sync when an emulator closes, without watching folders

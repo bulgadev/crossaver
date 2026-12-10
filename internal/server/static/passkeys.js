@@ -79,7 +79,7 @@
     if (err instanceof ServerError) return err.message;
     switch (err && err.name) {
       case "NotAllowedError":
-        return "No passkey was used. Try again, or use your email.";
+        return "No passkey was used.";
       case "InvalidStateError":
         return "This device already has a passkey for your account.";
       case "SecurityError":
@@ -140,9 +140,6 @@
     for (const el of root.querySelectorAll("[data-passkey-only]")) el.hidden = !supported;
     for (const el of root.querySelectorAll("[data-passkey-missing]")) el.hidden = supported;
     if (!supported) {
-      // The offer after signing in has nothing to offer here: move on.
-      const offer = root.querySelector("[data-passkey-offer]");
-      if (offer) location.replace(offer.dataset.passkeyOffer || "/");
       return;
     }
 

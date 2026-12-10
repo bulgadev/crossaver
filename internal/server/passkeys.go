@@ -169,7 +169,7 @@ func (p *panel) passkeyFail(w http.ResponseWriter, r *http.Request, status int, 
 }
 
 const (
-	passkeyRetry   = "That didn't work. Try again, or sign in with your email."
+	passkeyRetry   = "That didn't work. Try again, or use your password."
 	passkeyExpired = "That took too long. Try again."
 )
 
@@ -330,7 +330,7 @@ func (p *panel) passkeySignIn(w http.ResponseWriter, r *http.Request) {
 	_, cred, err := p.keys.wa.ValidatePasskeyLogin(findUser, data, parsed)
 	if errors.Is(err, store.ErrNotFound) || (err != nil && account.ID == 0) {
 		p.passkeyFail(w, r, http.StatusUnauthorized,
-			"This server doesn't know that passkey. It may have been removed from your account. Sign in with your email instead.", err)
+			"This server doesn't know that passkey. It may have been removed from your account.", err)
 		return
 	}
 	if err != nil {
@@ -342,7 +342,7 @@ func (p *panel) passkeySignIn(w http.ResponseWriter, r *http.Request) {
 	// only ever trips for security keys.
 	if cred.Authenticator.CloneWarning {
 		p.passkeyFail(w, r, http.StatusUnauthorized,
-			"This security key looks like it was copied, so it wasn't accepted. Sign in with your email, and remove the key from your account.",
+			"This security key looks like it was copied, so it wasn't accepted. Sign in another way, and remove the key from your account.",
 			errors.New("signature counter went backwards"))
 		return
 	}
@@ -401,11 +401,9 @@ func (p *panel) settings(w http.ResponseWriter, r *http.Request, a store.Account
 		p.fail(w, r, err)
 		return
 	}
-	p.render(w, r, settingsPage(a, keys, p.keys != nil, ids, tokens))
-}
-
-// offerPasskey follows an email sign-in on an account with no passkey:
-// one tap now saves waiting for an email next time.
-func (p *panel) offerPasskey(w http.ResponseWriter, r *http.Request, _ store.Account) {
-	p.render(w, r, passkeyOfferPage(p.Mail != nil, safeNext(r.URL.Query().Get("next"))))
+	notice := ""
+	if r.URL.Query().Get("did") == "password" {
+		notice = "Password updated."
+	}
+	p.render(w, r, settingsPage(a, keys, p.keys != nil, ids, tokens, notice))
 }

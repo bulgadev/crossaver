@@ -24,6 +24,7 @@ what it doesn't protect yet.
 | Sign-in browser secret | the browser that asked for a sign-in email, in a cookie | SHA-256 |
 | Sign-in code (6 digits) | the same email | SHA-256 salted with the browser secret |
 | Setup code | the server's log, until setup is done | SHA-256 |
+| Password | the account's owner | Argon2id (19 MiB, 2 passes, 16-byte salt) |
 | Passkey | a person's device or password manager holds the private key | the public key only |
 | Device token (`cxd_...`) | one paired device | SHA-256 |
 | Access token (`cxa_...`) | a person's own program, for the public API | SHA-256 |
@@ -57,24 +58,36 @@ accounts.
 with the setup code from its log. So someone who reaches a fresh server
 before its owner can't claim it.
 
-**Email sign-in.** There are no passwords. Asking to sign in sends an
-email with a link and a six-digit code, both good once, for 15 minutes:
+**Passwords.** Accounts sign in with an email and password by default.
+Passwords must be at least 8 characters and are stored as Argon2id
+hashes (19 MiB memory, 2 passes, 16-byte random salt). Failed sign-ins
+against an unknown address or an account without a password still run
+Argon2id against a dummy hash so timing doesn't reveal which addresses
+have passwords. Ten wrong passwords for an address lock password sign-in
+for 15 minutes. Changing or resetting a password signs out other
+browsers.
 
-- The **link** works in any browser. Opening it shows a "Sign in" button
-  instead of signing in straight away, because some email services fetch
-  every link in a message to scan it, which would use the link up.
+**Email verification, sign-in and reset.** Emailed links and six-digit
+codes are good once, for 15 minutes, and each token is tied to its own
+purpose (`login`, `signup`, or `reset`), so a link from one flow is
+refused by the others:
+
+- With `CROSSAVER_REGISTRATION=open` and email configured, creating an
+  account with a password hashes the password and holds it on the
+  pending confirmation token until the email is confirmed, so unverified
+  addresses never occupy accounts or affect OAuth matching.
+- The **link** works in any browser. Opening it shows a confirmation
+  form instead of acting on GET, because some email services fetch every
+  link in a message to scan it.
 - The **code** works only in the browser that asked for it. That browser
   holds a random secret in a cookie, and the code is checked against that
-  sign-in alone. Five wrong codes end the sign-in, link included. So a
-  six-digit code is safe: guessing it needs the cookie, and even then
-  five tries out of a million.
-- At most five sign-in emails per address per hour, so the form can't be
-  used to flood someone's inbox.
-- With registration closed, an address without an account gets the same
-  page as one with an account, and no email. The form doesn't tell
-  anyone who has an account.
+  request alone. Five wrong codes end the token, link included.
+- At most five emails per address per hour across sign-in, sign-up and
+  password reset, so the forms can't flood someone's inbox.
+- With registration closed, an unknown address gets the same page as a
+  known one and no email.
 - Emailed links use the configured `CROSSAVER_URL`, never the request's
-  `Host` header, which an attacker could set to their own site.
+  `Host` header.
 
 **Passkeys.** A passkey is a key pair made by the person's device; the
 server keeps only the public key, so a leaked database can't sign
@@ -96,9 +109,8 @@ library, rather than code of our own. What crossaver adds:
 - A security key whose signature counter goes backwards has probably
   been copied, and is refused. Synced passkeys don't count, so this
   never affects them.
-- Removing a passkey on the Account page stops it working at once.
-  Email sign-in always keeps working, so losing a device never locks
-  anyone out.
+- Removing a passkey on the Settings page stops it working at once.
+  Passkeys are opt-in and never required to sign in.
 
 **Google and GitHub.** These use the OAuth authorization code flow with
 PKCE, written out in `internal/server/oauth.go`:
@@ -119,9 +131,10 @@ PKCE, written out in `internal/server/oauth.go`:
   (the same proof an emailed link asks for); later ones go by the
   provider's user id.
 
-`crossaver-server login-link` prints a sign-in link on the host, for
-servers without email and for owners locked out of theirs. Anyone who
-can run commands on the host already controls the data.
+`crossaver-server login-link` and `crossaver-server reset-password` print
+one-time links on the host, for servers without email and for owners
+locked out of theirs. Anyone who can run commands on the host already
+controls the data.
 
 **Sessions** last 30 days, in an `HttpOnly`, `SameSite=Lax` cookie that's
 marked `Secure` when the server is reached over HTTPS. Signing out
