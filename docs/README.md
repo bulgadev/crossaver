@@ -6,10 +6,14 @@
   folder and the panel.
 - [pc-agent.md](pc-agent.md): the `crossaver` command, its tray, start
   at login, its config, and what a sync pass does.
+- [android-app.md](android-app.md): the Android app (Kotlin + Compose + Go
+  core via `gomobile`), supported emulators, setup and building the APK.
 - [switch-app.md](switch-app.md): the Switch app, how it writes saves
   through the journal, and a checklist for testing on a console.
 - [wiiu-plugin.md](wiiu-plugin.md): the Wii U Aroma plugin, when it
   syncs, and what still needs checking on hardware.
+- [retroarch.md](retroarch.md): RetroArch WebDAV Cloud Sync (default) and
+  the optional PC agent layout.
 - [transfer.md](transfer.md): uploading and downloading saves in the
   panel, and the folder layouts it recognises.
 - [public-api.md](public-api.md): the API for your own programs. The

@@ -477,14 +477,20 @@ templ devicesPage(devices []store.Device, profiles []store.Profile, players []st
 		<div class="pagehead">
 			<h1>Devices</h1>
 			if len(devices) > 0 {
-				<a class="button primary" href="/link">Link a device</a>
+				<div class="pagehead-actions">
+					<a class="button" href="/devices/retroarch">Connect RetroArch</a>
+					<a class="button primary" href="/link">Link a device</a>
+				</div>
 			}
 		</div>
 		if len(devices) == 0 {
 			<section class="empty">
 				<h2>No devices yet</h2>
-				<p>Start linking on your Switch, Wii U or PC. It shows a code; type it on the next page.</p>
-				<a class="button primary" href="/link">Link a device</a>
+				<p>Link your Switch, Wii U or PC with a code, or connect RetroArch through its built-in Cloud Sync.</p>
+				<div class="empty-actions">
+					<a class="button primary" href="/link">Link a device</a>
+					<a class="button" href="/devices/retroarch">Connect RetroArch</a>
+				</div>
 			</section>
 		}
 		for _, d := range devices {
@@ -655,8 +661,72 @@ templ linkedPage(p store.PendingPairing) {
 			<h1>{ p.Name } is linked</h1>
 		</div>
 		<section class="narrow-section">
-			<p>Next, choose which of its profiles to sync.</p>
-			<a class="button primary" href="/devices">Go to Devices</a>
+			if p.Kind == "android" || p.Kind == "mobile" {
+				<p>Return to the crossaver app to finish setup, then choose which profiles to sync on Devices.</p>
+				<div class="token-actions">
+					<a class="button primary" href={ templ.SafeURL("crossaver://paired") }>Return to crossaver</a>
+					<a class="button" href="/devices">Go to Devices</a>
+				</div>
+			} else {
+				<p>Next, choose which of its profiles to sync.</p>
+				<a class="button primary" href="/devices">Go to Devices</a>
+			}
+		</section>
+	}
+}
+
+templ retroarchFormPage(name string, playerID int64, players []store.Player, problem string) {
+	@page("Connect RetroArch", "devices") {
+		<p class="crumbs"><a href="/devices">Devices</a></p>
+		<div class="pagehead">
+			<h1>Connect RetroArch</h1>
+		</div>
+		<section class="narrow-section">
+			<p>RetroArch syncs through its built-in Cloud Sync (WebDAV) — no extra app needed on PC, Steam Deck, Android, iOS, or Switch.</p>
+			<form method="post" action="/devices/retroarch" hx-boost="false">
+				<label for="name">Device name</label>
+				<input id="name" name="name" value={ name } maxlength="64" placeholder="Steam Deck RetroArch" required autofocus/>
+				if len(players) > 1 {
+					<label for="player">Player</label>
+					<select id="player" name="player">
+						for _, pl := range players {
+							<option value={ fmt.Sprint(pl.ID) } selected?={ pl.ID == playerID }>{ pl.Name }</option>
+						}
+					</select>
+				}
+				if problem != "" {
+					@problemText(problem)
+				}
+				<button class="primary">Create WebDAV credentials</button>
+			</form>
+		</section>
+	}
+}
+
+templ retroarchCreatedPage(name, webdavURL, secret string) {
+	@page("RetroArch connected", "devices") {
+		<p class="crumbs"><a href="/devices">Devices</a></p>
+		<div class="pagehead">
+			<h1>{ name }</h1>
+		</div>
+		<section class="narrow-section">
+			<p>Enter these in RetroArch under <strong>Settings → Saving → Cloud Sync</strong>. Copy the password now — it won't be shown again.</p>
+			<label>Cloud Sync Driver</label>
+			<p class="code-box token">webdav</p>
+			<label>WebDAV URL</label>
+			<p class="code-box token" id="webdav-url">{ webdavURL }</p>
+			<div class="token-actions">
+				<button type="button" data-copy="webdav-url" hidden>Copy URL</button>
+			</div>
+			<label>WebDAV Username</label>
+			<p class="code-box token" id="webdav-user">crossaver</p>
+			<label>WebDAV Password</label>
+			<p class="code-box token" id="webdav-pass">{ secret }</p>
+			<div class="token-actions">
+				<button type="button" class="primary" data-copy="webdav-pass" hidden>Copy password</button>
+				<a class="button" href="/devices">Done</a>
+			</div>
+			<p class="hint">Make sure <strong>Write Saves to Content Directory</strong> is off in RetroArch so saves live in RetroArch's saves folder. On a PC, you can also sync RetroArch through the crossaver PC agent instead.</p>
 		</section>
 	}
 }

@@ -120,7 +120,13 @@ config folder: `~/.config/crossaver/agent.json`,
 
 Leave `emulators` out to use each emulator's default folder for the OS.
 A folder that doesn't exist is skipped. Types: `eden`, `citron`,
-`sudachi`, `yuzu`, `ryujinx`, `cemu`.
+`sudachi`, `yuzu`, `ryujinx`, `cemu`, `retroarch`.
+
+RetroArch is **not** auto-detected by default because RetroArch's built-in
+WebDAV Cloud Sync is the default solution ([retroarch.md](retroarch.md)).
+Set `"retroarch": true` in `agent.json` to opt in to auto-detecting
+RetroArch, or add an explicit `{"type": "retroarch", "path": "..."}` entry
+under `emulators`.
 
 ## A pass
 

@@ -79,21 +79,31 @@ type Plan struct {
 	Head *Snapshot
 }
 
-// ValidateGameID checks "<platform>:<id>" with a known platform and an id
-// of hex digits (and '-' for Wii U's high-low split).
+// ValidateGameID checks "<platform>:<id>" with a known platform and valid id
+// characters (uppercase hex/dash for title IDs, uppercase alphanumeric/dash for
+// product codes such as GameCube, PSP and PS2).
 func ValidateGameID(id string) error {
 	platform, title, ok := strings.Cut(id, ":")
 	if !ok || title == "" || len(title) > 64 {
 		return fmt.Errorf("store: bad game id %q", id)
 	}
+	hexOnly := true
 	switch platform {
-	case "switch", "wiiu":
+	case "switch", "wiiu", "wii", "3ds", "retroarch":
+	case "gc", "psp", "ps2":
+		hexOnly = false
 	default:
 		return fmt.Errorf("store: unknown platform %q", platform)
 	}
 	for _, c := range title {
-		if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c == '-') {
-			return fmt.Errorf("store: bad game id %q (use uppercase hex)", id)
+		if hexOnly {
+			if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c == '-') {
+				return fmt.Errorf("store: bad game id %q (use uppercase hex)", id)
+			}
+		} else {
+			if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c == '-') {
+				return fmt.Errorf("store: bad game id %q (use uppercase letters, digits or -)", id)
+			}
 		}
 	}
 	return nil

@@ -7,7 +7,7 @@
 package agent
 
 import (
-	"github.com/bulgadev/crossaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 // Profile is a user profile inside an emulator.
@@ -19,13 +19,14 @@ type Profile struct {
 // LocalSave is one game's save for one profile, as found on disk.
 type LocalSave struct {
 	Game    string // "switch:0100F2C0115B6000"
+	Title   string // optional display title when the emulator knows it
 	Profile string
-	Save    savefs.Dir
+	Save    syncer.Save
 }
 
 // Emulator is one installed emulator.
 type Emulator interface {
-	// Name is the layout name, e.g. "eden", "ryujinx", "cemu".
+	// Name is the layout name, e.g. "eden", "ryujinx", "cemu", "retroarch".
 	Name() string
 	// Root is the folder the layout reads, for messages.
 	Root() string
@@ -37,5 +38,5 @@ type Emulator interface {
 	// SaveFor says where a game's save for a profile would live, so a game
 	// can be pulled before it was ever played here. ok is false when the
 	// emulator can't take a save it did not create itself.
-	SaveFor(game, profile string) (save savefs.Dir, ok bool, err error)
+	SaveFor(game, profile string) (save syncer.Save, ok bool, err error)
 }

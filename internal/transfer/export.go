@@ -54,6 +54,8 @@ func Formats(game string, profiles []Profile) []Format {
 		if len(out) == 0 {
 			add(Format{"cemu:80000001", "Cemu"})
 		}
+	case "retroarch":
+		add(Format{"retroarch", "RetroArch saves folder"})
 	}
 	return out
 }
@@ -111,6 +113,16 @@ func Export(format, game string) (func(entryPath string) []string, error) {
 		dir := "mlc01/usr/save/" + strings.ToLower(high) + "/" + strings.ToLower(low) + "/user/"
 		account, device := []string{dir + strings.ToLower(arg) + "/"}, []string{dir + "common/"}
 		return func(p string) []string { return prefixed(p, account, device) }, nil
+
+	case kind == "retroarch" && platform == "retroarch":
+		// RetroArch keeps saves under saves/<relpath>; stripping account/ lets
+		// the zip unzip directly into RetroArch's saves folder.
+		return func(p string) []string {
+			if rest, ok := strings.CutPrefix(p, manifest.AreaAccount+"/"); ok {
+				return []string{rest}
+			}
+			return nil
+		}, nil
 	}
 	return nil, fmt.Errorf("transfer: no format %q for %s", format, game)
 }

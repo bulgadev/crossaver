@@ -13,6 +13,7 @@ import (
 
 	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 // Yuzu is the layout of Eden, Citron, Sudachi and yuzu, which share it.
@@ -51,7 +52,11 @@ func (y *Yuzu) nand() string {
 	if y.Nand != "" {
 		return y.Nand
 	}
-	return filepath.Join(y.Dir, "nand")
+	sub := filepath.Join(y.Dir, "nand")
+	if !dirExists(sub) && (dirExists(filepath.Join(y.Dir, "user", "save")) || dirExists(filepath.Join(y.Dir, "system", "save"))) {
+		return y.Dir
+	}
+	return sub
 }
 
 func (y *Yuzu) saveRoot() string { return filepath.Join(y.nand(), "user", "save") }
@@ -221,7 +226,7 @@ func (y *Yuzu) Saves() ([]LocalSave, error) {
 // SaveFor implements Emulator. Both areas are resolved the way the emulator
 // resolves them: the newer folder if it exists, otherwise the legacy one,
 // which is also where a save the emulator has never seen is created.
-func (y *Yuzu) SaveFor(game, profile string) (savefs.Dir, bool, error) {
+func (y *Yuzu) SaveFor(game, profile string) (syncer.Save, bool, error) {
 	tid, ok := strings.CutPrefix(game, "switch:")
 	if !ok || !isHex(tid, 16) {
 		return savefs.Dir{}, false, nil

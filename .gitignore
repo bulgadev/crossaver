@@ -5,7 +5,12 @@
 *.nacp
 *.elf
 *.wps
+*.apk
 console/**/build/
+android/.gradle/
+android/app/build/
+android/app/libs/crossaver-core*
+android/local.properties
 
 # local server data
 /data/

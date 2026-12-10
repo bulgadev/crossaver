@@ -320,7 +320,7 @@ func homePage(s siteInfo) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</div><figure class=\"shot\"><a href=\"/static/home/panel.png\"><img src=\"/static/home/panel.png\" width=\"1120\" height=\"1072\" alt=\"The crossaver panel asking which Super Mario Bros. Wonder save to keep, after a Switch and a Steam Deck both played it\"></a></figure></main><section class=\"works\"><h2>Works with</h2><table><thead><tr><th>Device</th><th>What you install</th><th>State</th></tr></thead> <tbody><tr><td>Eden, Citron, Sudachi, yuzu, Ryujinx and Cemu</td><td>crossaver for Windows, macOS or Linux</td><td>Works in tests. Needs more real-world use.</td></tr><tr><td>Nintendo Switch</td><td>crossaver.nro, opened from the Homebrew Menu</td><td>Builds. Not tried on a console yet.</td></tr><tr><td>Wii U</td><td>crossaver.wps, an Aroma plugin</td><td>Builds. Not tried on a console yet, and only works with your own server for now.</td></tr><tr><td>Any browser</td><td>Nothing. Upload a save from JKSV or SaveMii, or download one for them.</td><td>Works.</td></tr></tbody></table></section>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</div><figure class=\"shot\"><a href=\"/static/home/panel.png\"><img src=\"/static/home/panel.png\" width=\"1120\" height=\"1072\" alt=\"The crossaver panel asking which Super Mario Bros. Wonder save to keep, after a Switch and a Steam Deck both played it\"></a></figure></main><section class=\"works\"><h2>Works with</h2><table><thead><tr><th>Device</th><th>What you install</th><th>State</th></tr></thead> <tbody><tr><td>Eden, Citron, Sudachi, yuzu, Ryujinx, Cemu, Dolphin, PPSSPP and Azahar</td><td>crossaver for Windows, macOS, Linux or Android</td><td>Works in tests. Needs more real-world use.</td></tr><tr><td>Nintendo Switch</td><td>crossaver.nro, opened from the Homebrew Menu</td><td>Builds. Not tried on a console yet.</td></tr><tr><td>Wii U</td><td>crossaver.wps, an Aroma plugin</td><td>Builds. Not tried on a console yet, and only works with your own server for now.</td></tr><tr><td>Any browser</td><td>Nothing. Upload a save from JKSV or SaveMii, or download one for them.</td><td>Works.</td></tr></tbody></table></section>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -371,7 +371,7 @@ func downloadsPage(s siteInfo, d downloads) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			for _, key := range []string{"windows", "mac", "linux", "linux-arm64"} {
+			for _, key := range []string{"windows", "mac", "linux", "linux-arm64", "android"} {
 				if f, ok := d.For[key]; ok {
 					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "<a class=\"button primary big\" data-os=\"")
 					if templ_7745c5c3_Err != nil {
@@ -803,7 +803,7 @@ func downloadsPage(s siteInfo, d downloads) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = sitePage(s, "Downloads · crossaver", "Download crossaver for Windows, macOS, Linux, the Nintendo Switch and the Wii U, or run your own server.", "/download").Render(templ.WithChildren(ctx, templ_7745c5c3_Var20), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = sitePage(s, "Downloads · crossaver", "Download crossaver for Windows, macOS, Linux, Android, the Nintendo Switch and the Wii U, or run your own server.", "/download").Render(templ.WithChildren(ctx, templ_7745c5c3_Var20), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -849,18 +849,23 @@ func platformAbout(key string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
+		case "android":
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 74, "<p>Android 8 or later. Syncs Eden, Cemu, Ryujinx, Dolphin, PPSSPP, Azahar and NetherSX2.</p>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		case "switch":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 74, "<p>For a Switch that runs homebrew.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 75, "<p>For a Switch that runs homebrew.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		case "wiiu":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 75, "<p>For a Wii U with the Aroma environment.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 76, "<p>For a Wii U with the Aroma environment.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		case "server":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 76, "<p>Keep your saves on your own machine instead of this server.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 77, "<p>Keep your saves on your own machine instead of this server.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -894,27 +899,32 @@ func platformSteps(key string) templ.Component {
 		ctx = templ.ClearChildren(ctx)
 		switch key {
 		case "windows":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 77, "<p class=\"steps\">It isn't code-signed, so Windows asks before the first start. Choose More info, then Run anyway.</p><p class=\"untested\">Not tried on Windows yet.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 78, "<p class=\"steps\">It isn't code-signed, so Windows asks before the first start. Choose More info, then Run anyway.</p><p class=\"untested\">Not tried on Windows yet.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		case "macos":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 78, "<p class=\"steps\">It isn't code-signed, so macOS refuses it the first time. Then open System Settings, go to Privacy &amp; Security, and choose Open Anyway next to the message about crossaver.</p><p class=\"untested\">Not tried on a Mac yet.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 79, "<p class=\"steps\">It isn't code-signed, so macOS refuses it the first time. Then open System Settings, go to Privacy &amp; Security, and choose Open Anyway next to the message about crossaver.</p><p class=\"untested\">Not tried on a Mac yet.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		case "linux":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 79, "<p class=\"steps\">Start crossaver and approve the code it shows. It syncs when you close an emulator.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 80, "<p class=\"steps\">Start crossaver and approve the code it shows. It syncs when you close an emulator.</p>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		case "android":
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 81, "<p class=\"steps\">Install the APK, grant file access, point each emulator at its user folder, and tap Sync.</p><p class=\"untested\">Not tried on a phone yet.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		case "switch":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 80, "<p class=\"steps\">Copy it to <code>/switch/</code> on the SD card, open it from the Homebrew Menu, and press A to link it.</p><p class=\"untested\">Not tried on a console yet.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 82, "<p class=\"steps\">Copy it to <code>/switch/</code> on the SD card, open it from the Homebrew Menu, and press A to link it.</p><p class=\"untested\">Not tried on a console yet.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		case "wiiu":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 81, "<p class=\"steps\">Copy it to <code>sd:/wiiu/environments/aroma/plugins/</code>. It only speaks plain HTTP for now, so it needs your own server on your home network.</p><p class=\"untested\">Not tried on a console yet.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 83, "<p class=\"steps\">Copy it to <code>sd:/wiiu/environments/aroma/plugins/</code>. It only speaks plain HTTP for now, so it needs your own server on your home network.</p><p class=\"untested\">Not tried on a console yet.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

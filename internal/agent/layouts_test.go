@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+
+	"github.com/bulgadev/crossaver/internal/savefs"
 )
 
 func mkfile(t *testing.T, p, content string) {
@@ -104,8 +106,8 @@ func TestYuzuPrefersNewerLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(root, "account", raw, "0100F2C0115B6000", "0")
-	if save.Areas["account"] != want {
-		t.Fatalf("account area = %s, want %s", save.Areas["account"], want)
+	if d := save.(savefs.Dir); d.Areas["account"] != want {
+		t.Fatalf("account area = %s, want %s", d.Areas["account"], want)
 	}
 }
 
@@ -117,8 +119,8 @@ func TestYuzuSaveForNewGameUsesLegacy(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	want := filepath.Join(dir, "nand/user/save/0000000000000000", edenUID, "0100F2C0115B6000")
-	if save.Areas["account"] != want {
-		t.Fatalf("account = %s", save.Areas["account"])
+	if d := save.(savefs.Dir); d.Areas["account"] != want {
+		t.Fatalf("account = %s", d.Areas["account"])
 	}
 }
 
@@ -190,8 +192,8 @@ func TestRyujinxIndex(t *testing.T) {
 	if len(m.Entries()) != 1 || m.Entries()[0].Path != "account/progress.sav" {
 		t.Fatalf("manifest = %+v", m.Entries())
 	}
-	if s.Save.Areas["device"] != filepath.Join(dir, "bis/user/save/0000000000000006/0") {
-		t.Fatalf("device area = %s", s.Save.Areas["device"])
+	if d := s.Save.(savefs.Dir); d.Areas["device"] != filepath.Join(dir, "bis/user/save/0000000000000006/0") {
+		t.Fatalf("device area = %s", d.Areas["device"])
 	}
 
 	if _, ok, _ := r.SaveFor("switch:01006F8002326000", profiles[0].ID); ok {

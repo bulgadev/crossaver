@@ -82,6 +82,8 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.Handle("POST /snapshots/{id}/pin", p.signedIn(p.pin))
 	mux.Handle("GET /snapshots/{id}/download", p.signedIn(p.download))
 	mux.Handle("GET /devices", p.signedIn(p.devices))
+	mux.Handle("GET /devices/retroarch", p.signedIn(p.retroarchForm))
+	mux.Handle("POST /devices/retroarch", p.signedIn(p.createRetroArch))
 	mux.Handle("POST /devices/{id}/revoke", p.signedIn(p.revoke))
 	mux.Handle("GET /devices/{id}/rename", p.signedIn(p.renameForm))
 	mux.Handle("POST /devices/{id}/rename", p.signedIn(p.rename))
@@ -439,7 +441,7 @@ func writeDownload(w http.ResponseWriter, r *http.Request, blobs *blobstore.Stor
 	// game is caught (transfer.CheckName).
 	name := fmt.Sprintf("%s-%s-%d", strings.ReplaceAll(l.GameID, ":", "-"), l.PlayerName, snap.ID)
 	kind, _, _ := strings.Cut(format, ":")
-	if suffix := map[string]string{"jksv": "-jksv", "yuzu": "-eden", "cemu": "-cemu"}[kind]; suffix != "" {
+	if suffix := map[string]string{"jksv": "-jksv", "yuzu": "-eden", "cemu": "-cemu", "retroarch": "-retroarch"}[kind]; suffix != "" {
 		name += suffix
 	}
 	w.Header().Set("Content-Type", "application/zip")
@@ -491,6 +493,61 @@ func (p *panel) devices(w http.ResponseWriter, r *http.Request, a store.Account)
 		return
 	}
 	p.render(w, r, devicesPage(devices, profiles, players))
+}
+
+func (p *panel) base(r *http.Request) string {
+	if p.BaseURL != "" {
+		return p.BaseURL
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+func (p *panel) retroarchForm(w http.ResponseWriter, r *http.Request, a store.Account) {
+	players, err := p.Store.Players(r.Context(), a.ID)
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	var selected int64
+	if len(players) > 0 {
+		selected = players[0].ID
+	}
+	p.render(w, r, retroarchFormPage("", selected, players, ""))
+}
+
+func (p *panel) createRetroArch(w http.ResponseWriter, r *http.Request, a store.Account) {
+	players, err := p.Store.Players(r.Context(), a.ID)
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	name := r.FormValue("name")
+	var playerID int64
+	if v := r.FormValue("player"); v != "" {
+		playerID, err = strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			p.render(w, r, retroarchFormPage(name, 0, players, "Choose a player."))
+			return
+		}
+	}
+	dev, _, token, err := p.Store.CreateWebDAVDevice(r.Context(), a.ID, name, playerID)
+	if errors.Is(err, store.ErrBadName) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, retroarchFormPage(name, playerID, players, "Use a name of up to 64 characters."))
+		return
+	}
+	if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	p.Log.Info("retroarch webdav device created", "device", dev.ID, "name", dev.Name)
+	w.Header().Set("Cache-Control", "no-store")
+	p.render(w, r, retroarchCreatedPage(dev.Name, p.base(r)+webdavPrefix+"/", token))
 }
 
 func (p *panel) revoke(w http.ResponseWriter, r *http.Request, a store.Account) {

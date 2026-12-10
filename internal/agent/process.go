@@ -22,6 +22,10 @@ func runningProcesses() (map[string]bool, error) {
 	}
 
 	switch runtime.GOOS {
+	case "android":
+		// Android isolates /proc per app; the Android client checks foreground
+		// emulators through platform APIs before invoking a sync pass.
+		return names, nil
 	case "linux":
 		entries, err := os.ReadDir("/proc")
 		if err != nil {

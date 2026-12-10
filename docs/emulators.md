@@ -14,8 +14,13 @@ more: the save files themselves are byte-identical everywhere.
 | Layout | Emulators | Profile id sent to the server |
 |---|---|---|
 | yuzu | Eden, Citron, Sudachi, yuzu | `<flavor>:<user id, legacy spelling>` |
-| ryujinx | Ryujinx (Ryubing) and forks | `ryujinx:<user id>` |
+| ryujinx | Ryujinx (Ryubing), Kenji-NX and forks | `<flavor>:<user id>` |
 | cemu | Cemu | `cemu:<persistent id>` |
+| dolphin | Dolphin (GameCube GCI folders and Wii NAND) | `dolphin:default` |
+| ppsspp | PPSSPP | `ppsspp:default` |
+| azahar | Azahar, Citra, Lime3DS | `<flavor>:default` |
+| pcsx2 | NetherSX2, AetherSX2, PCSX2 (Folder Memory Cards) | `<flavor>:default` |
+| retroarch | RetroArch (opt-in; WebDAV is default) | `retroarch:default` |
 
 Profile ids carry the emulator's name, so Eden and Ryujinx on the same PC
 are separate profiles with separate sync positions, even when they use
@@ -116,6 +121,71 @@ is `MiiName=` followed by UTF-16 big-endian in hex.
 
 These paths depend only on the title id, so the agent can write a save
 for a game Cemu has never run.
+
+## Dolphin
+
+Source: Dolphin `Source/Core/Core/HW/EXI/EXI_DeviceMemoryCard.cpp` and
+`Source/Core/Common/NandPaths.cpp`.
+
+```
+GC/<Region>/Card A/*.gci                     GameCube GCI folder saves -> gc:<GAMEID>
+Wii/title/<high8>/<low8>/data/               Wii NAND saves            -> wii:<HIGH8>-<LOW8>
+```
+
+For GameCube, the 6-byte ASCII GameID (4-byte game code + 2-byte maker code,
+such as `GALE01`) is read from the `.gci` header, and all `.gci` files for the
+same game are grouped onto `gc:<GAMEID>` with manifest paths
+`account/<Region>/Card A/<file>.gci`. For Wii, categories `00010000`,
+`00010001`, and `00010004` map their `data/` folder onto `account/`.
+
+## PPSSPP
+
+Source: PPSSPP `Core/HLE/sceUtility.cpp`.
+
+```
+PSP/SAVEDATA/<GameID><SlotSuffix>/           account/<SaveDir>/<file> -> psp:<GameID>
+```
+
+Subdirectories whose names start with a 9-character PSP product code (four
+letters + five digits, e.g. `ULUS10041DATA00`) are grouped by that prefix onto
+one `psp:<GameID>` line. When `PARAM.SFO` is present, its `TITLE` field is
+reported as the display title.
+
+## Azahar, Citra and Lime3DS
+
+Source: Azahar/Citra `src/core/file_sys/archive_sdmc.cpp`.
+
+```
+sdmc/Nintendo 3DS/<id0>/<id1>/title/<high8>/<low8>/data/00000001/   account -> 3ds:<HIGH8>-<LOW8>
+```
+
+Categories `00040000` (games/apps) and `00040002` (demos) are scanned. When no
+`<id0>/<id1>` folder exists yet, new pulls are written under the default
+all-zero IDs.
+
+## NetherSX2, AetherSX2 and PCSX2
+
+```
+memcards/<Card>.ps2/<SaveDir>/               account/<Card>.ps2/<SaveDir>/<file> -> ps2:<SERIAL>
+```
+
+Supports Folder Memory Cards (directories inside `memcards/`). Save folders
+containing a PS2 product serial (`SLUS-20312`, `SLES-53336`, `SLPS-25052`,
+etc.) are grouped by serial onto `ps2:<SERIAL>`. Legacy single-file `.ps2`
+images are skipped.
+
+## RetroArch (opt-in)
+
+Source: RetroArch `network/cloud_sync/webdav.c`, `tasks/task_cloudsync.c`,
+and `retroarch.cfg` (`savefile_directory`).
+
+RetroArch's built-in WebDAV Cloud Sync (`/webdav/retroarch/`) is the default
+way to sync RetroArch saves; see [retroarch.md](retroarch.md). The PC agent
+also provides an opt-in `retroarch` layout (`"retroarch": true` or an
+explicit `emulators` entry) that reads `savefile_directory` from
+`retroarch.cfg` (defaulting to `<dir>/saves`) and groups files sharing a
+relative stem (such as `mGBA/Game.srm` and `mGBA/Game.rtc`) onto the same
+`retroarch:<id>` game lines used by WebDAV.
 
 ## Adding a layout
 

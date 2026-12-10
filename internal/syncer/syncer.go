@@ -38,6 +38,7 @@ type Target struct {
 // Outcome is what a sync did, for logs and the UI.
 type Outcome struct {
 	Action   string // a protocol action
+	Line     int64  // server line id, when known
 	Snapshot int64  // snapshot pushed, branched or pulled; 0 if none
 	Uploaded int    // blobs uploaded
 }
@@ -79,7 +80,7 @@ func (e *Engine) once(ctx context.Context, t Target) (Outcome, error) {
 
 	switch plan.Action {
 	case protocol.ActionNone, protocol.ActionWait, protocol.ActionUnbound:
-		return Outcome{Action: plan.Action}, nil
+		return Outcome{Action: plan.Action, Line: plan.Line}, nil
 
 	case protocol.ActionPush, protocol.ActionConflict:
 		uploaded, err := e.upload(ctx, t.Save, local, plan.Missing)
@@ -102,7 +103,7 @@ func (e *Engine) once(ctx context.Context, t Target) (Outcome, error) {
 		if err != nil {
 			return Outcome{}, err
 		}
-		out := Outcome{Action: res.Action, Uploaded: uploaded}
+		out := Outcome{Action: res.Action, Line: plan.Line, Uploaded: uploaded}
 		if res.Snapshot != nil {
 			out.Snapshot = res.Snapshot.ID
 		}
@@ -134,7 +135,7 @@ func (e *Engine) once(ctx context.Context, t Target) (Outcome, error) {
 		}); err != nil {
 			return Outcome{}, err
 		}
-		return Outcome{Action: plan.Action, Snapshot: snap.ID}, nil
+		return Outcome{Action: plan.Action, Line: plan.Line, Snapshot: snap.ID}, nil
 
 	default:
 		return Outcome{}, fmt.Errorf("syncer: unknown action %q", plan.Action)

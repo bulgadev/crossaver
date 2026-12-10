@@ -12,6 +12,7 @@ import (
 
 	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 // Ryujinx is the layout of Ryujinx (Ryubing) and its forks.
@@ -26,11 +27,17 @@ import (
 // that is done and tested, such a game is reported and skipped (SaveFor
 // returns ok=false). Run the game once in Ryujinx and it syncs.
 type Ryujinx struct {
-	Dir string // base folder holding bis/ and system/
+	Flavor string // "ryujinx" (default) or "kenjinx"
+	Dir    string // base folder holding bis/ and system/
 }
 
 // Name implements Emulator.
-func (r *Ryujinx) Name() string { return "ryujinx" }
+func (r *Ryujinx) Name() string {
+	if r.Flavor != "" {
+		return r.Flavor
+	}
+	return "ryujinx"
+}
 
 // Root implements Emulator.
 func (r *Ryujinx) Root() string { return r.Dir }
@@ -157,7 +164,7 @@ func (r *Ryujinx) Saves() ([]LocalSave, error) {
 }
 
 // SaveFor implements Emulator.
-func (r *Ryujinx) SaveFor(game, profile string) (savefs.Dir, bool, error) {
+func (r *Ryujinx) SaveFor(game, profile string) (syncer.Save, bool, error) {
 	tid, ok := strings.CutPrefix(game, "switch:")
 	if !ok || !isHex(tid, 16) {
 		return savefs.Dir{}, false, nil

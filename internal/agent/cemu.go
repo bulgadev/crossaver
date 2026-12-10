@@ -13,6 +13,7 @@ import (
 
 	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/savefs"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 // Cemu is the layout of the Cemu Wii U emulator, which copies the
@@ -42,7 +43,11 @@ func (c *Cemu) mlc() string {
 	if c.MLC != "" {
 		return c.MLC
 	}
-	return filepath.Join(c.Dir, "mlc01")
+	sub := filepath.Join(c.Dir, "mlc01")
+	if !dirExists(sub) && dirExists(filepath.Join(c.Dir, "usr", "save")) {
+		return c.Dir
+	}
+	return sub
 }
 
 var wiiuCategories = []string{"00050000", "00050002"}
@@ -134,7 +139,7 @@ func wiiuGame(high, low string) string {
 
 // SaveFor implements Emulator. Cemu's paths are fixed by the title id, so
 // any game can be written, played here before or not.
-func (c *Cemu) SaveFor(game, profile string) (savefs.Dir, bool, error) {
+func (c *Cemu) SaveFor(game, profile string) (syncer.Save, bool, error) {
 	id, ok := strings.CutPrefix(game, "wiiu:")
 	if !ok {
 		return savefs.Dir{}, false, nil

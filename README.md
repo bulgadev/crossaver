@@ -5,8 +5,10 @@ the Switch again. crossaver keeps one save history per game and per
 player, across real consoles and their emulators, on a server you run
 yourself.
 
-It works with the Nintendo Switch and Wii U and their emulators: Eden
-(and the other yuzu forks), Ryujinx and Cemu.
+It works with the Nintendo Switch and Wii U and their emulators — Eden
+(and the other yuzu forks), Ryujinx and Cemu — as well as RetroArch
+(through its built-in WebDAV Cloud Sync by default, or optionally through
+the PC agent).
 
 ![A game in the crossaver panel: the Switch and the Steam Deck both
 played since the last sync, so it asks which save to keep](docs/images/conflict.png)
@@ -44,7 +46,8 @@ played since the last sync, so it asks which save to keep](docs/images/conflict.
 | Piece | State |
 |---|---|
 | Server and web panel | Works. Tested. |
-| PC agent: Eden, Citron, Sudachi, yuzu, Ryujinx, Cemu | Works on synthetic installs in tests. Needs more real-world mileage. |
+| PC agent: Eden, Citron, Sudachi, yuzu, Ryujinx, Cemu, RetroArch (opt-in) | Works on synthetic installs in tests. Needs more real-world mileage. |
+| RetroArch Cloud Sync (WebDAV) | Works. Tested. Default way to sync RetroArch across PC, phones and handhelds. |
 | Desktop tray app | Tested on Linux. The Windows and macOS builds haven't been run yet. |
 | Switch app | Builds. First hardware test pending. |
 | Wii U plugin | Builds. Never run on hardware. |

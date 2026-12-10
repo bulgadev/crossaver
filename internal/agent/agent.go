@@ -83,12 +83,37 @@ type Result struct {
 // on one machine never share a sync position on the server.
 func profileID(e Emulator, local string) string { return e.Name() + ":" + local }
 
-// platformOf says which games a layout can hold.
-func platformOf(e Emulator) string {
-	if e.Name() == "cemu" {
-		return "wiiu:"
+// handlesGame reports whether a layout can hold saves for the given game id.
+func handlesGame(e Emulator, game string) bool {
+	switch e.Name() {
+	case "cemu":
+		return strings.HasPrefix(game, "wiiu:")
+	case "retroarch":
+		return strings.HasPrefix(game, "retroarch:")
+	case "ppsspp":
+		return strings.HasPrefix(game, "psp:")
+	case "dolphin":
+		return strings.HasPrefix(game, "gc:") || strings.HasPrefix(game, "wii:")
+	case "azahar", "citra", "lime3ds":
+		return strings.HasPrefix(game, "3ds:")
+	case "pcsx2", "nethersx2", "aethersx2":
+		return strings.HasPrefix(game, "ps2:")
+	default:
+		return strings.HasPrefix(game, "switch:")
 	}
-	return "switch:"
+}
+
+func withCache(s syncer.Save, c *savefs.HashCache) syncer.Save {
+	switch v := s.(type) {
+	case savefs.Dir:
+		v.Cache = c
+		return v
+	case *savefs.Files:
+		v.Cache = c
+		return v
+	default:
+		return s
+	}
 }
 
 // ErrNoEmulators means there's nothing to sync on this computer.
@@ -177,16 +202,15 @@ func (a *Agent) syncEmulator(ctx context.Context, e Emulator) ([]Result, error) 
 
 	var results []Result
 	seen := map[string]bool{}
-	sync := func(game, local string, save savefs.Dir) {
-		save.Cache = a.cache
-		out, err := a.Engine.Sync(ctx, syncer.Target{Game: game, Profile: profileID(e, local), Save: save})
+	sync := func(game, title, local string, save syncer.Save) {
+		out, err := a.Engine.Sync(ctx, syncer.Target{Game: game, Title: title, Profile: profileID(e, local), Save: withCache(save, a.cache)})
 		results = append(results, Result{Emulator: e.Name(), Game: game, Profile: local, Outcome: out, Err: err})
 		seen[game+"\x00"+local] = true
 	}
 
 	for _, s := range saves {
 		if bound[profileID(e, s.Profile)] {
-			sync(s.Game, s.Profile, s.Save)
+			sync(s.Game, s.Title, s.Profile, s.Save)
 		}
 	}
 
@@ -200,7 +224,7 @@ func (a *Agent) syncEmulator(ctx context.Context, e Emulator) ([]Result, error) 
 			return results, err
 		}
 		for _, l := range lines.Lines {
-			if !strings.HasPrefix(l.Game, platformOf(e)) || seen[l.Game+"\x00"+local] {
+			if !handlesGame(e, l.Game) || seen[l.Game+"\x00"+local] {
 				continue
 			}
 			save, ok, err := e.SaveFor(l.Game, local)
@@ -212,7 +236,7 @@ func (a *Agent) syncEmulator(ctx context.Context, e Emulator) ([]Result, error) 
 					Err: errors.New("not on disk yet; start the game once in the emulator, then sync again")})
 				continue
 			}
-			sync(l.Game, local, save)
+			sync(l.Game, l.Title, local, save)
 		}
 	}
 	return results, nil

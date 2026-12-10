@@ -47,6 +47,8 @@ func Handler(cfg Config) http.Handler {
 	api.Register(mux)
 	public := &Public{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log}
 	public.Register(mux)
+	webdav := &WebDAV{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log}
+	webdav.Register(mux)
 	registerPanel(mux, cfg)
 	return logRequests(cfg.Log, mux)
 }

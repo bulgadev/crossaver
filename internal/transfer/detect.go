@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/retroarch"
 )
 
 // File is one uploaded file, at the path it had in the upload.
@@ -67,6 +68,7 @@ var layouts = []layout{
 	{"crossaver", "a zip downloaded from crossaver", crossaverZip},
 	{"cemu", "a Cemu folder", cemu},
 	{"ryujinx", "a Ryujinx folder", ryujinx},
+	{"retroarch", "a RetroArch saves folder", retroarchLayout},
 }
 
 // Names says each Kind in words.
@@ -103,6 +105,11 @@ func Detect(game string, current manifest.Manifest, files []File) (Result, error
 			return finish(l.kind, l.name, entries, skipped)
 		}
 	}
+	if strings.HasPrefix(game, retroarch.Platform+":") {
+		if entries, ok := retroarchPlain(current, kept); ok {
+			return finish("retroarch", Names["retroarch"], entries, nil)
+		}
+	}
 	entries, err := plain(current, kept)
 	if err != nil {
 		return Result{}, err
@@ -113,7 +120,7 @@ func Detect(game string, current manifest.Manifest, files []File) (Result, error
 // downloadName is how the panel names a download:
 // <platform>-<title id>-<player>-<version>.zip. A Wii U id's halves are
 // joined by a dash there too.
-var downloadName = regexp.MustCompile(`^(switch|wiiu)-([0-9A-Fa-f]{16}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{8})-.*\.zip$`)
+var downloadName = regexp.MustCompile(`^(switch|wiiu|retroarch)-([0-9A-Fa-f]{32}|[0-9A-Fa-f]{16}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{8})-.*\.zip$`)
 
 // CheckName refuses a zip the panel downloaded for another game. Its
 // contents can't say which game it was, but its name can, as long as
@@ -152,6 +159,8 @@ func (o OtherGame) Matches(game string) bool {
 		return false
 	case o.Platform == "switch":
 		return len(id) == 16 && len(o.ID) == 16 && id[:14] == o.ID[:14]
+	case o.Platform == "retroarch":
+		return id == o.ID
 	default:
 		return strings.HasSuffix(id, "-"+o.ID)
 	}
@@ -411,6 +420,98 @@ func ryujinx(_ string, files []File) ([]manifest.Entry, []string, bool, error) {
 		return out, skipped, true, nil
 	}
 	return nil, nil, false, nil
+}
+
+// retroarchLayout matches a RetroArch saves/ folder (with or without wrapper
+// folders, e.g. "saves/Snes9x/Game.srm" or "RetroArch/saves/Game.srm").
+func retroarchLayout(game string, files []File) ([]manifest.Entry, []string, bool, error) {
+	if !strings.HasPrefix(game, retroarch.Platform+":") {
+		return nil, nil, false, nil
+	}
+	var out []manifest.Entry
+	var skipped []string
+	games := map[string]bool{}
+	matched := false
+	for _, f := range files {
+		rel, ok := cutSavesDir(f.Path)
+		if !ok {
+			skipped = append(skipped, f.Path)
+			continue
+		}
+		info, ok := retroarch.ParseSavePath(rel)
+		if !ok {
+			skipped = append(skipped, f.Path)
+			continue
+		}
+		matched = true
+		games[info.GameID] = true
+		out = append(out, entry(manifest.AreaAccount, f, info.RelPath))
+	}
+	if !matched {
+		return nil, nil, false, nil
+	}
+	if len(games) > 1 {
+		return nil, nil, false, ErrSeveral
+	}
+	for gid := range games {
+		if gid != game {
+			_, id, _ := strings.Cut(gid, ":")
+			return nil, nil, false, OtherGame{retroarch.Platform, id}
+		}
+	}
+	return out, skipped, true, nil
+}
+
+func cutSavesDir(p string) (string, bool) {
+	if rest, ok := strings.CutPrefix(p, "saves/"); ok && rest != "" {
+		return rest, true
+	}
+	if _, rest, ok := strings.Cut(p, "/saves/"); ok && rest != "" {
+		return rest, true
+	}
+	return "", false
+}
+
+// retroarchPlain maps loose save files (like a single uploaded Game.srm) onto
+// the current RetroArch save's directory prefix when the current save lives in
+// a core/content subfolder (e.g. account/Snes9x/Game.srm).
+func retroarchPlain(current manifest.Manifest, files []File) ([]manifest.Entry, bool) {
+	if current.Empty() {
+		return nil, false
+	}
+	var dir string
+	for _, e := range current.Entries() {
+		rest, ok := strings.CutPrefix(e.Path, manifest.AreaAccount+"/")
+		if !ok {
+			continue
+		}
+		d := path.Dir(rest)
+		if d == "." {
+			return nil, false
+		}
+		if dir == "" {
+			dir = d
+		} else if dir != d {
+			return nil, false
+		}
+	}
+	if dir == "" {
+		return nil, false
+	}
+	// Only apply when every uploaded file is a loose file (no subfolder).
+	for _, f := range files {
+		if strings.Contains(f.Path, "/") {
+			return nil, false
+		}
+		if _, ok := retroarch.ParseSavePath(dir + "/" + f.Path); !ok {
+			return nil, false
+		}
+	}
+	out := make([]manifest.Entry, len(files))
+	for i, f := range files {
+		out[i] = entry(manifest.AreaAccount, f, dir+"/"+f.Path)
+	}
+	return out, true
 }
 
 // backupFolder looks like a JKSV or Checkpoint backup's name, which

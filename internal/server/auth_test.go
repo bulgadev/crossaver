@@ -399,3 +399,22 @@ func TestBlobsAreScopedToAccounts(t *testing.T) {
 		t.Fatalf("other account after uploading: %d", got)
 	}
 }
+
+func TestAndroidPairingShowsAppReturnLink(t *testing.T) {
+	s := newSite(t, false)
+	owner := s.setUp("me@example.com")
+
+	body, _ := json.Marshal(protocol.PairRequest{Name: "Pixel 9", Kind: "android"})
+	resp, err := http.Post(s.srv.URL+"/api/v1/pair", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var start protocol.PairResponse
+	json.NewDecoder(resp.Body).Decode(&start)
+	resp.Body.Close()
+
+	_, page := s.post(owner, "/link", url.Values{"code": {start.Code}})
+	if !strings.Contains(page, `href="crossaver://paired"`) {
+		t.Fatalf("android link page missing app return link:\n%s", page)
+	}
+}

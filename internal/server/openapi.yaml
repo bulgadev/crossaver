@@ -261,7 +261,7 @@ components:
         game:
           type: string
           description: The platform and title id.
-          examples: ["switch:0100F2C0115B6000", "wiiu:00050000-101C9500"]
+          examples: ["switch:0100F2C0115B6000", "wiiu:00050000-101C9500", "retroarch:A1B2C3D4E5F60718293A4B5C6D7E8F90"]
         title: { type: string, description: "The game's name, or its id when no device sent one." }
         player: { type: string }
         current_snapshot:
@@ -278,8 +278,8 @@ components:
             type: object
             required: [format, name]
             properties:
-              format: { type: string, examples: ["", "jksv", "yuzu:EC573727F509799675F6E5112C581D7E", "cemu:80000001"] }
-              name: { type: string, examples: ["crossaver", "JKSV or Checkpoint", "Eden · Ana"] }
+              format: { type: string, examples: ["", "jksv", "yuzu:EC573727F509799675F6E5112C581D7E", "cemu:80000001", "retroarch"] }
+              name: { type: string, examples: ["crossaver", "JKSV or Checkpoint", "Eden · Ana", "RetroArch saves folder"] }
 
     Snapshot:
       type: object

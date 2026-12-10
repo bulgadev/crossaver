@@ -96,6 +96,7 @@ var assetKinds = []struct {
 	{"linux", "Debian and Ubuntu, ARM64", "linux-arm64", suffix("_arm64.deb")},
 	{"linux", "Any distribution, x86-64", "", suffix("-linux-amd64.tar.gz")},
 	{"linux", "Any distribution, ARM64", "", suffix("-linux-arm64.tar.gz")},
+	{"android", "APK (Android 8 or later)", "android", suffix(".apk")},
 	{"switch", "Homebrew app", "", suffix(".nro")},
 	{"wiiu", "Aroma plugin", "", suffix(".wps")},
 }
@@ -105,6 +106,7 @@ var platforms = []struct{ key, name, image string }{
 	{"windows", "Windows", "windows.svg"},
 	{"macos", "macOS", "mac.svg"},
 	{"linux", "Linux", "tux.svg"},
+	{"android", "Android", "android.svg"},
 	{"switch", "Nintendo Switch", "switch.svg"},
 	{"wiiu", "Wii U", "wiiu.svg"},
 	{"server", "Your own server", "docker.svg"},
@@ -390,6 +392,8 @@ func osName(key string) string {
 		return "macOS"
 	case "linux-arm64":
 		return "Linux (ARM64)"
+	case "android":
+		return "Android"
 	}
 	return "Linux"
 }

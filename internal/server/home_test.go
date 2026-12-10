@@ -42,6 +42,7 @@ func statusOf(code int) *atomic.Int32 {
 var releaseJSON = func() string {
 	names := []string{
 		"SHA256SUMS",
+		"crossaver-0.1.0-android.apk",
 		"crossaver-0.1.0-linux-amd64.tar.gz",
 		"crossaver-0.1.0-linux-arm64.tar.gz",
 		"crossaver-0.1.0-macos.dmg",
@@ -178,6 +179,7 @@ func TestDownloadsSortedByPlatform(t *testing.T) {
 		"windows=crossaver-0.1.0-windows-amd64-setup.exe,crossaver-0.1.0-windows-amd64.zip",
 		"macos=crossaver-0.1.0-macos.dmg,crossaver-0.1.0-macos.tar.gz",
 		"linux=crossaver_0.1.0_amd64.deb,crossaver_0.1.0_arm64.deb,crossaver-0.1.0-linux-amd64.tar.gz,crossaver-0.1.0-linux-arm64.tar.gz",
+		"android=crossaver-0.1.0-android.apk",
 		"switch=crossaver.nro",
 		"wiiu=crossaver.wps",
 		"server=crossaver-server-0.1.0-linux-amd64.tar.gz,crossaver-server-0.1.0-linux-arm64.tar.gz",
@@ -188,7 +190,7 @@ func TestDownloadsSortedByPlatform(t *testing.T) {
 	if !strings.HasSuffix(d.Sums, "/SHA256SUMS") {
 		t.Errorf("checksums: %q", d.Sums)
 	}
-	for key, want := range map[string]string{"windows": "-setup.exe", "mac": ".dmg", "linux": "_amd64.deb", "linux-arm64": "_arm64.deb"} {
+	for key, want := range map[string]string{"windows": "-setup.exe", "mac": ".dmg", "linux": "_amd64.deb", "linux-arm64": "_arm64.deb", "android": ".apk"} {
 		if !strings.HasSuffix(d.For[key].Name, want) {
 			t.Errorf("button for %s offers %q", key, d.For[key].Name)
 		}
@@ -226,7 +228,7 @@ func downloadsSite(t *testing.T, files ...string) (*site, string) {
 
 var allLocal = []string{
 	"crossaver-0.2.0-windows-amd64-setup.exe", "crossaver-0.2.0-macos.dmg", "crossaver_0.2.0_amd64.deb",
-	"crossaver.nro", "crossaver.wps", "SHA256SUMS", "secret.txt",
+	"crossaver-0.2.0-android.apk", "crossaver.nro", "crossaver.wps", "SHA256SUMS", "secret.txt",
 }
 
 func TestDownloadsFromThisServer(t *testing.T) {

@@ -119,8 +119,8 @@ templ homePage(s siteInfo) {
 				</thead>
 				<tbody>
 					<tr>
-						<td>Eden, Citron, Sudachi, yuzu, Ryujinx and Cemu</td>
-						<td>crossaver for Windows, macOS or Linux</td>
+						<td>Eden, Citron, Sudachi, yuzu, Ryujinx, Cemu, Dolphin, PPSSPP and Azahar</td>
+						<td>crossaver for Windows, macOS, Linux or Android</td>
 						<td>Works in tests. Needs more real-world use.</td>
 					</tr>
 					<tr>
@@ -145,12 +145,12 @@ templ homePage(s siteInfo) {
 }
 
 templ downloadsPage(s siteInfo, d downloads) {
-	@sitePage(s, "Downloads · crossaver", "Download crossaver for Windows, macOS, Linux, the Nintendo Switch and the Wii U, or run your own server.", "/download") {
+	@sitePage(s, "Downloads · crossaver", "Download crossaver for Windows, macOS, Linux, Android, the Nintendo Switch and the Wii U, or run your own server.", "/download") {
 		<main class="downloads">
 			<div class="top">
 				<h1>Downloads</h1>
 				<p>Install crossaver on each device you play on, then link each one to the same account.</p>
-				for _, key := range []string{"windows", "mac", "linux", "linux-arm64"} {
+				for _, key := range []string{"windows", "mac", "linux", "linux-arm64", "android"} {
 					if f, ok := d.For[key]; ok {
 						<a class="button primary big" data-os={ key } href={ templ.SafeURL(f.URL) } hidden>
 							Download for { osName(key) }
@@ -228,6 +228,8 @@ templ platformAbout(key string) {
 			<p>macOS 13 or later, on Apple silicon or Intel.</p>
 		case "linux":
 			<p>Any 64-bit distribution. The .deb adds crossaver to the app menu.</p>
+		case "android":
+			<p>Android 8 or later. Syncs Eden, Cemu, Ryujinx, Dolphin, PPSSPP, Azahar and NetherSX2.</p>
 		case "switch":
 			<p>For a Switch that runs homebrew.</p>
 		case "wiiu":
@@ -256,6 +258,9 @@ templ platformSteps(key string) {
 			<p class="untested">Not tried on a Mac yet.</p>
 		case "linux":
 			<p class="steps">Start crossaver and approve the code it shows. It syncs when you close an emulator.</p>
+		case "android":
+			<p class="steps">Install the APK, grant file access, point each emulator at its user folder, and tap Sync.</p>
+			<p class="untested">Not tried on a phone yet.</p>
 		case "switch":
 			<p class="steps">
 				Copy it to <code>/switch/</code> on the SD card, open it from the
