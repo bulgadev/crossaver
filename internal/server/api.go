@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,13 +24,24 @@ import (
 // paths is about 2 MiB.
 const maxJSON = 4 << 20
 
+// Pairings a client IP may start in pairingWindow. Starting one needs no
+// account, so this is what stops anyone from filling the database.
+const (
+	pairingsPerIP = 20
+	pairingWindow = 15 * time.Minute
+)
+
 // API serves the device protocol.
 type API struct {
-	Store   *store.Store
-	Blobs   *blobstore.Store
-	Log     *slog.Logger
-	Version string
-	BaseURL string // see Config.BaseURL
+	Store      *store.Store
+	Blobs      *blobstore.Store
+	Log        *slog.Logger
+	Version    string
+	BaseURL    string // see Config.BaseURL
+	Quota      int64  // see Config.AccountQuota
+	TrustProxy bool   // see Config.TrustProxy
+
+	pairings *rateLimiter
 }
 
 // Register adds the API routes to mux.
@@ -95,7 +107,15 @@ func (a *API) pair(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, http.StatusBadRequest, protocol.ErrBadRequest, "name or kind too long")
 		return
 	}
+	if a.pairings != nil && !a.pairings.allow(rateKey(r, a.TrustProxy)) {
+		a.fail(w, r, http.StatusTooManyRequests, protocol.ErrRateLimited, "too many pairings started; try again later")
+		return
+	}
 	code, poll, expires, err := a.Store.StartPairing(r.Context(), req.Name, req.Kind)
+	if errors.Is(err, store.ErrRateLimited) {
+		a.fail(w, r, http.StatusTooManyRequests, protocol.ErrRateLimited, "too many pairings waiting; try again later")
+		return
+	}
 	if err != nil {
 		a.fail(w, r, http.StatusBadRequest, protocol.ErrBadRequest, err.Error())
 		return
@@ -256,10 +276,21 @@ func (a *API) commit(w http.ResponseWriter, r *http.Request, dev store.Device) {
 		})
 		return
 	}
+	req.RequireBlobs = true
 	res, err := a.Store.Commit(r.Context(), req)
 	switch {
 	case errors.Is(err, store.ErrUnbound):
 		writeJSON(w, http.StatusOK, protocol.CommitResponse{Action: protocol.ActionUnbound})
+		return
+	case errors.Is(err, store.ErrMissingBlobs):
+		missing, merr := a.missing(r, dev, req.Local)
+		if merr != nil {
+			a.internal(w, r, merr)
+			return
+		}
+		writeJSON(w, http.StatusConflict, protocol.Error{
+			Code: protocol.ErrMissingBlobs, Message: "upload these blobs first", Missing: missing,
+		})
 		return
 	case errors.Is(err, store.ErrRetry):
 		a.fail(w, r, http.StatusConflict, protocol.ErrRetry, "the line changed; sync again")
@@ -370,20 +401,44 @@ func (a *API) blobPut(w http.ResponseWriter, r *http.Request, dev store.Device) 
 		a.fail(w, r, http.StatusBadRequest, protocol.ErrBadRequest, "bad hash")
 		return
 	}
-	err := a.Blobs.Put(hash, r.Body, manifest.MaxFileSize)
+	owned, err := a.Store.OwnsBlob(r.Context(), dev.AccountID, hash)
+	if err == nil && !owned {
+		err = storageFull(r.Context(), a.Store, dev.AccountID, a.Quota)
+	}
+	var size int64
 	if err == nil {
-		err = a.Store.ClaimBlob(r.Context(), dev.AccountID, hash)
+		size, err = a.Blobs.Put(hash, r.Body, manifest.MaxFileSize)
+	}
+	if err == nil {
+		err = a.Store.ClaimBlob(r.Context(), dev.AccountID, hash, size, a.Quota)
 	}
 	switch {
 	case errors.Is(err, blobstore.ErrHashMismatch):
 		a.fail(w, r, http.StatusBadRequest, protocol.ErrBadRequest, "content does not match hash")
 	case errors.Is(err, blobstore.ErrTooLarge):
 		a.fail(w, r, http.StatusRequestEntityTooLarge, protocol.ErrTooLarge, "blob too large")
+	case errors.Is(err, store.ErrQuotaExceeded):
+		a.fail(w, r, http.StatusRequestEntityTooLarge, protocol.ErrTooLarge, "the account's storage is full")
 	case err != nil:
 		a.internal(w, r, err)
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// storageFull returns store.ErrQuotaExceeded when an account has already
+// used all of quota (0 is no limit). Uploads check it before reading
+// their body, so a full account's uploads cost no disk; the claim after
+// the upload has the final say.
+func storageFull(ctx context.Context, st *store.Store, accountID, quota int64) error {
+	if quota <= 0 {
+		return nil
+	}
+	used, err := st.StorageUsed(ctx, accountID)
+	if err == nil && used >= quota {
+		err = store.ErrQuotaExceeded
+	}
+	return err
 }
 
 // missing returns the distinct blob hashes in m that the device's account

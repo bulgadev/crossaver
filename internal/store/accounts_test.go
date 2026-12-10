@@ -90,7 +90,7 @@ func TestBlobsBelongToWhoeverUploadedThem(t *testing.T) {
 	ana, _ := account(t, s, "ana@example.com")
 	leo, _ := account(t, s, "leo@example.com")
 	h := save(t, "x").Entries()[0].SHA256
-	if err := s.ClaimBlob(ctx, ana.ID, h); err != nil {
+	if err := s.ClaimBlob(ctx, ana.ID, h, 1, 0); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _ := s.OwnsBlob(ctx, ana.ID, h); !ok {
@@ -342,6 +342,9 @@ func TestMigrateFromVersion1(t *testing.T) {
 	if ok, _ := s.OwnsBlob(ctx, 1, hash); !ok {
 		t.Fatal("the owner lost access to their blob")
 	}
+	if used, err := s.StorageUsed(ctx, 1); err != nil || used != m.TotalSize() {
+		t.Fatalf("storage used after migration = %d, %v; want %d", used, err, m.TotalSize())
+	}
 	// And syncing still works from where the device was.
 	c := client{t, s, Profile{ID: 1}}
 	if got := c.plan(m).Action; got != syncrule.None {
@@ -462,14 +465,14 @@ func TestUploadsStayInTheirAccount(t *testing.T) {
 		t.Fatal("upload with a blob ana doesn't have")
 	}
 	// Leo has the blob, but it's ana's game.
-	if err := s.ClaimBlob(ctx, leo.ID, up.Entries()[0].SHA256); err != nil {
+	if err := s.ClaimBlob(ctx, leo.ID, up.Entries()[0].SHA256, 1, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.Upload(ctx, leo.ID, line, up, OriginUpload, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("leo uploads to ana's game: %v", err)
 	}
 
-	if err := s.ClaimBlob(ctx, ana.ID, up.Entries()[0].SHA256); err != nil {
+	if err := s.ClaimBlob(ctx, ana.ID, up.Entries()[0].SHA256, 1, 0); err != nil {
 		t.Fatal(err)
 	}
 	snap, changed, err := s.Upload(ctx, ana.ID, line, up, OriginUpload, nil)
@@ -545,8 +548,7 @@ func TestPasswords(t *testing.T) {
 	}
 
 	// Token purposes are strictly isolated.
-	hash, _ := HashPassword("new-user-pass")
-	su, err := s.StartSignup(ctx, "new@example.com", hash)
+	su, err := s.StartSignup(ctx, "new@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,9 +558,9 @@ func TestPasswords(t *testing.T) {
 	if _, err := s.FinishResetLink(ctx, su.Link, "other-password"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("signup link accepted by FinishResetLink: %v", err)
 	}
-	a, created, err := s.FinishSignupCode(ctx, su.Browser, su.Code, true)
-	if err != nil || !created || !a.HasPassword || a.Email != "new@example.com" {
-		t.Fatalf("finish signup: %+v %v %v", a, created, err)
+	a, err := s.FinishSignupCode(ctx, su.Browser, su.Code, "new-user-pass", true)
+	if err != nil || !a.HasPassword || a.Email != "new@example.com" {
+		t.Fatalf("finish signup: %+v %v", a, err)
 	}
 	if _, err := s.AuthenticatePassword(ctx, "new@example.com", "new-user-pass"); err != nil {
 		t.Fatalf("sign in after signup: %v", err)
@@ -581,5 +583,226 @@ func TestPasswords(t *testing.T) {
 	}
 	if _, err := s.AuthenticatePassword(ctx, "new@example.com", "brand-new-pass"); err != nil {
 		t.Fatalf("sign in with reset password: %v", err)
+	}
+}
+
+// A wrong code or link never reaches Argon2id, and a bad password leaves
+// the token for another try.
+func TestTokensAreCheckedBeforeHashing(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	account(t, s, "ana@example.com")
+	rst, _ := s.StartPasswordReset(ctx, "ana@example.com")
+	su, _ := s.StartSignup(ctx, "new@example.com")
+
+	// Fill every Argon2id slot: anything that hashes now blocks.
+	for range cap(argonSlots) {
+		argonSlots <- struct{}{}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := s.FinishResetCode(ctx, rst.Browser, "000000", "new-password"); !errors.Is(err, ErrWrongCode) && rst.Code != "000000" {
+			t.Errorf("wrong reset code: %v", err)
+		}
+		if _, err := s.FinishResetLink(ctx, "not-a-link", "new-password"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("bad reset link: %v", err)
+		}
+		if _, err := s.FinishSignupLink(ctx, "not-a-link", "new-password", true); !errors.Is(err, ErrNotFound) {
+			t.Errorf("bad signup link: %v", err)
+		}
+		if _, err := s.FinishResetCode(ctx, rst.Browser, rst.Code, "short"); !errors.Is(err, ErrPasswordTooShort) {
+			t.Errorf("short reset password: %v", err)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("a bad token or password was hashed")
+	}
+	for range cap(argonSlots) {
+		<-argonSlots
+	}
+	<-done
+
+	if _, err := s.FinishSignupCode(ctx, su.Browser, su.Code, "short", true); !errors.Is(err, ErrPasswordTooShort) {
+		t.Fatalf("short signup password: %v", err)
+	}
+	if _, err := s.FinishSignupCode(ctx, su.Browser, su.Code, "long-enough", true); err != nil {
+		t.Fatalf("signup after a short password: %v", err)
+	}
+	if _, err := s.FinishResetCode(ctx, rst.Browser, rst.Code, "new-password"); err != nil {
+		t.Fatalf("reset after a short password: %v", err)
+	}
+}
+
+// Confirming a sign-up for an address that has an account meanwhile
+// changes nothing: it neither signs in nor sets the password.
+func TestSignupNeverSetsAnExistingPassword(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	su, _ := s.StartSignup(ctx, "ana@example.com")
+	account(t, s, "ana@example.com")
+	if _, err := s.FinishSignupLink(ctx, su.Link, "attacker-password", true); !errors.Is(err, ErrEmailTaken) {
+		t.Fatalf("finish signup for an existing account: %v", err)
+	}
+	if a, _ := s.AccountByEmail(ctx, "ana@example.com"); a.HasPassword {
+		t.Fatal("signup set an existing account's password")
+	}
+
+	// Closed registration: a confirmed new address still gets nothing.
+	su, _ = s.StartSignup(ctx, "leo@example.com")
+	if _, err := s.FinishSignupLink(ctx, su.Link, "leo-password", false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("signup with registration closed: %v", err)
+	}
+}
+
+func TestResetAndRevokeEndAccessTokens(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	ana, p := account(t, s, "ana@example.com")
+	dev, _ := pair(t, s, "switch", p)
+	_, secret, err := s.CreateAccessToken(ctx, ana.ID, "script", []string{"saves:read"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rst, _ := s.StartPasswordReset(ctx, "ana@example.com")
+	if _, err := s.FinishResetLink(ctx, rst.Link, "brand-new-pass"); err != nil {
+		t.Fatal(err)
+	}
+	if tokens, _ := s.AccessTokens(ctx, ana.ID); len(tokens) != 0 {
+		t.Fatalf("access tokens survived a reset: %v (%s)", tokens, secret)
+	}
+	if devices, _ := s.Devices(ctx, ana.ID); devices[0].Revoked {
+		t.Fatal("a reset unlinked a device by itself")
+	}
+
+	s.CreateAccessToken(ctx, ana.ID, "script", []string{"saves:read"}, nil)
+	if err := s.RevokeAllDevicesAndTokens(ctx, ana.ID); err != nil {
+		t.Fatal(err)
+	}
+	if tokens, _ := s.AccessTokens(ctx, ana.ID); len(tokens) != 0 {
+		t.Fatalf("access tokens survived revoking: %v", tokens)
+	}
+	if devices, _ := s.Devices(ctx, ana.ID); len(devices) != 1 || devices[0].ID != dev.ID || !devices[0].Revoked {
+		t.Fatalf("devices after revoking: %+v", devices)
+	}
+}
+
+func TestDeleteAccount(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	owner, err := s.ClaimOwner(ctx, "owner@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leo, leoPlayer := account(t, s, "leo@example.com")
+	ana, p := account(t, s, "ana@example.com")
+
+	// Give ana one of everything: two devices on one game, with a conflict
+	// between them, a WebDAV device with a file, a pending pairing, blobs,
+	// a session, a passkey, an identity, a token and a sign-in email.
+	_, p1 := pair(t, s, "switch", p)
+	_, p2 := pair(t, s, "pc", p)
+	sw, pc := client{t, s, p1}, client{t, s, p2}
+	sw.commit(save(t, "a"))
+	if got := pc.commit(save(t, "b")).Action; got != syncrule.Conflict {
+		t.Fatalf("got %s, want conflict", got)
+	}
+	_, webdavProf, _, err := s.CreateWebDAVDevice(ctx, ana.ID, "RetroArch", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := save(t, "state").Entries()[0].SHA256
+	if err := s.UpsertWebDAVFile(ctx, *webdavProf.PlayerID, "states/x.state", h, h[:32], 5); err != nil {
+		t.Fatal(err)
+	}
+	code, _, _, _ := s.StartPairing(ctx, "Wii U", "wiiu")
+	if err := s.ApprovePairing(ctx, ana.ID, code); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClaimBlob(ctx, ana.ID, h, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	session, _, _ := s.CreateSession(ctx, ana.ID)
+	if err := s.AddPasskey(ctx, ana.ID, []byte("cred"), "Mac", []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SignInWithIdentity(ctx, "github", "42", "ana@example.com", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CreateAccessToken(ctx, ana.ID, "script", []string{"saves:read"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartLogin(ctx, "ana@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	// Leo's things must survive.
+	_, leoProf := pair(t, s, "leo's switch", leoPlayer)
+	client{t, s, leoProf}.commit(save(t, "leo"))
+
+	if err := s.DeleteAccount(ctx, owner.ID); !errors.Is(err, ErrOwnerAccount) {
+		t.Fatalf("deleting the owner: %v", err)
+	}
+	if err := s.DeleteAccount(ctx, ana.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteAccount(ctx, ana.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleting twice: %v", err)
+	}
+	if _, err := s.Account(ctx, ana.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("account survived: %v", err)
+	}
+	if _, err := s.SessionAccount(ctx, session); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("session survived: %v", err)
+	}
+	for _, table := range []string{"players", "devices", "profiles", "lines", "snapshots", "bases", "conflicts",
+		"pairings", "webdav_files", "account_blobs", "passkeys", "identities", "access_tokens"} {
+		var n int
+		q := "SELECT COUNT(*) FROM " + table
+		switch table {
+		case "players", "devices", "pairings", "account_blobs", "passkeys", "identities", "access_tokens":
+			q += fmt.Sprintf(" WHERE account_id = %d", ana.ID)
+		}
+		if err := s.db.QueryRowContext(ctx, q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		// Leo's sync made one line, snapshot, base, profile and the pairing
+		// behind his device.
+		want := 0
+		switch table {
+		case "profiles", "lines", "snapshots", "bases":
+			want = 1
+		}
+		if n != want {
+			t.Errorf("%s: %d rows left, want %d", table, n, want)
+		}
+	}
+	var logins int
+	s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM login_tokens WHERE email = 'ana@example.com'").Scan(&logins)
+	if logins != 0 {
+		t.Errorf("%d sign-in emails left", logins)
+	}
+	if lines, _ := s.Lines(ctx, leo.ID); len(lines) != 1 {
+		t.Fatalf("leo has %d lines left", len(lines))
+	}
+	// The address is free again.
+	if _, err := s.CreateAccount(ctx, "ana@example.com"); err != nil {
+		t.Fatalf("reusing the address: %v", err)
+	}
+}
+
+func TestPlayerNames(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	ana, _ := account(t, s, "ana@example.com")
+	for _, bad := range []string{"", "   ", strings.Repeat("x", 65), "two\nlines", "bell\a"} {
+		if _, err := s.CreatePlayer(ctx, ana.ID, bad); !errors.Is(err, ErrBadName) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if pl, err := s.CreatePlayer(ctx, ana.ID, "  Kid  "); err != nil || pl.Name != "Kid" {
+		t.Fatalf("good name: %+v, %v", pl, err)
 	}
 }

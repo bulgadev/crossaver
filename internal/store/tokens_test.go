@@ -84,7 +84,7 @@ func TestUploadWithBase(t *testing.T) {
 	line, head := lines[0].ID, lines[0].Head.ID
 
 	up := save(t, "from a script")
-	if err := s.ClaimBlob(ctx, ana.ID, up.Entries()[0].SHA256); err != nil {
+	if err := s.ClaimBlob(ctx, ana.ID, up.Entries()[0].SHA256, 1, 0); err != nil {
 		t.Fatal(err)
 	}
 	stale := head - 1

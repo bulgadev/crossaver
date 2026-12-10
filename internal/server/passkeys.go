@@ -39,7 +39,8 @@ const (
 	// passkey and their device answering.
 	ceremonyTTL = 5 * time.Minute
 	// maxCeremonies caps the ceremonies held in memory. Starting a sign-in
-	// needs no account, so without a cap anyone could fill memory.
+	// needs no account, so without a cap anyone could fill memory. Past
+	// it, the oldest ceremony makes room (see begin).
 	maxCeremonies = 10_000
 )
 
@@ -90,7 +91,7 @@ func newPasskeys(baseURL string) (*passkeys, error) {
 	return &passkeys{wa: wa, ceremonies: map[string]ceremony{}}, nil
 }
 
-func (k *passkeys) begin(account int64, data *webauthn.SessionData) (string, error) {
+func (k *passkeys) begin(account int64, data *webauthn.SessionData) string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := time.Now()
@@ -100,11 +101,26 @@ func (k *passkeys) begin(account int64, data *webauthn.SessionData) (string, err
 		}
 	}
 	if len(k.ceremonies) >= maxCeremonies {
-		return "", errBusy
+		// Evict the oldest sign-in, so a flood of sign-in starts only
+		// pushes out other sign-ins, never a signed-in account adding a
+		// passkey. Only if every ceremony is an add does the oldest add go.
+		var oldest, oldestSignIn string
+		for id, c := range k.ceremonies {
+			if oldest == "" || c.expires.Before(k.ceremonies[oldest].expires) {
+				oldest = id
+			}
+			if c.account == 0 && (oldestSignIn == "" || c.expires.Before(k.ceremonies[oldestSignIn].expires)) {
+				oldestSignIn = id
+			}
+		}
+		if oldestSignIn != "" {
+			oldest = oldestSignIn
+		}
+		delete(k.ceremonies, oldest)
 	}
 	id := rand.Text()
 	k.ceremonies[id] = ceremony{account: account, data: *data, expires: now.Add(ceremonyTTL)}
-	return id, nil
+	return id
 }
 
 // take returns a ceremony and forgets it: each challenge is answered once.
@@ -118,8 +134,6 @@ func (k *passkeys) take(id string, account int64) (webauthn.SessionData, bool) {
 	}
 	return c.data, true
 }
-
-var errBusy = errors.New("too many passkey requests in flight")
 
 // passkeyUser is an account as go-webauthn sees it.
 type passkeyUser struct {
@@ -196,14 +210,11 @@ func (p *panel) addPasskeyStart(w http.ResponseWriter, r *http.Request, a store.
 		}),
 		webauthn.WithExclusions(exclude),
 	)
-	if err == nil {
-		var id string
-		if id, err = p.keys.begin(a.ID, data); err == nil {
-			writeJSON(w, http.StatusOK, passkeyAnswer{Ceremony: id, PublicKey: creation.Response})
-			return
-		}
+	if err != nil {
+		p.passkeyFail(w, r, http.StatusServiceUnavailable, passkeyRetry, err)
+		return
 	}
-	p.passkeyFail(w, r, http.StatusServiceUnavailable, passkeyRetry, err)
+	writeJSON(w, http.StatusOK, passkeyAnswer{Ceremony: p.keys.begin(a.ID, data), PublicKey: creation.Response})
 }
 
 // addPasskey checks the new passkey and keeps it.
@@ -277,15 +288,16 @@ func (p *panel) passkeySignInStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cross-origin request refused", http.StatusForbidden)
 		return
 	}
-	assertion, data, err := p.keys.wa.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
-	if err == nil {
-		var id string
-		if id, err = p.keys.begin(0, data); err == nil {
-			writeJSON(w, http.StatusOK, passkeyAnswer{Ceremony: id, PublicKey: assertion.Response})
-			return
-		}
+	if !p.passkeyStarts.allow(rateKey(r, p.TrustProxy)) {
+		p.passkeyFail(w, r, http.StatusTooManyRequests, "Too many tries. Wait a minute and try again.", nil)
+		return
 	}
-	p.passkeyFail(w, r, http.StatusServiceUnavailable, passkeyRetry, err)
+	assertion, data, err := p.keys.wa.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
+	if err != nil {
+		p.passkeyFail(w, r, http.StatusServiceUnavailable, passkeyRetry, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, passkeyAnswer{Ceremony: p.keys.begin(0, data), PublicKey: assertion.Response})
 }
 
 // passkeySignIn checks the device's answer and starts a session.

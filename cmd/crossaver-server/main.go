@@ -8,7 +8,8 @@
 // CROSSAVER_URL, CROSSAVER_SMTP_URL, CROSSAVER_MAIL_FROM,
 // CROSSAVER_REGISTRATION (open or closed), CROSSAVER_GOOGLE_CLIENT_ID and
 // _SECRET, CROSSAVER_GITHUB_CLIENT_ID and _SECRET, CROSSAVER_HOMEPAGE,
-// CROSSAVER_DOWNLOADS and CROSSAVER_DEBUG.
+// CROSSAVER_DOWNLOADS, CROSSAVER_TRUST_PROXY, CROSSAVER_ACCOUNT_QUOTA and
+// CROSSAVER_DEBUG.
 // See docs/server.md.
 package main
 
@@ -18,11 +19,13 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -63,8 +66,18 @@ func run(args []string) error {
 	debug := fs.Bool("debug", os.Getenv("CROSSAVER_DEBUG") != "", "log every request")
 	downloads := fs.String("downloads", os.Getenv("CROSSAVER_DOWNLOADS"), "folder of release files the downloads page offers from this server (with -homepage)")
 	homepage := fs.Bool("homepage", os.Getenv("CROSSAVER_HOMEPAGE") != "", "show signed-out visitors the project's homepage and downloads, as the public server does")
+	trustProxy := fs.Bool("trust-proxy", os.Getenv("CROSSAVER_TRUST_PROXY") != "", "take client IPs for rate limits from the reverse proxy's headers")
+	quotaFlag := fs.String("account-quota", os.Getenv("CROSSAVER_ACCOUNT_QUOTA"), "most each account may store, in bytes or with a K, M or G suffix (default 1G with open registration, 0 otherwise)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	var quota int64
+	if *quotaFlag != "" {
+		var err error
+		quota, err = parseSize(*quotaFlag)
+		if err != nil {
+			return fmt.Errorf("-account-quota / CROSSAVER_ACCOUNT_QUOTA: %w", err)
+		}
 	}
 	*baseURL = strings.TrimRight(*baseURL, "/")
 	if *baseURL != "" {
@@ -133,6 +146,9 @@ func run(args []string) error {
 	default:
 		return fmt.Errorf("CROSSAVER_REGISTRATION is %q; use open or closed", r)
 	}
+	if *quotaFlag == "" && registration {
+		quota = 1 << 30
+	}
 
 	if need, err := st.NeedsSetup(ctx); err != nil {
 		return err
@@ -153,12 +169,14 @@ func run(args []string) error {
 	handler := server.Handler(server.Config{
 		Store: st, Blobs: blobs, Log: log, Version: version,
 		BaseURL: *baseURL, Mail: mailer, Registration: registration, Providers: providers,
-		Homepage: *homepage, Downloads: *downloads,
+		Homepage: *homepage, Downloads: *downloads, TrustProxy: *trustProxy, AccountQuota: quota,
 	})
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       5 * time.Minute,
+		WriteTimeout:      5 * time.Minute,
 		IdleTimeout:       2 * time.Minute,
 	}
 
@@ -166,13 +184,19 @@ func run(args []string) error {
 	defer stop()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
+	maintained := make(chan struct{})
+	go func() {
+		maintain(ctx, st, blobs, log)
+		close(maintained)
+	}()
+	defer func() { stop(); <-maintained }()
 	var names []string
 	for _, p := range providers {
 		names = append(names, p.ID)
 	}
 	log.Info("listening", "addr", *addr, "data", *dataDir, "version", version,
 		"email", mailer != nil, "registration", registration, "providers", strings.Join(names, ","),
-		"homepage", *homepage)
+		"homepage", *homepage, "account_quota", quota)
 
 	select {
 	case err := <-errc:
@@ -186,6 +210,50 @@ func run(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// maintain deletes what nobody can use any more, now and every hour until
+// ctx ends: expired sessions and pairings, and blobs no snapshot or file
+// uses. Anything newer than an hour stays, so an upload waiting for its
+// commit isn't touched.
+func maintain(ctx context.Context, st *store.Store, blobs *blobstore.Store, log *slog.Logger) {
+	const every, grace = time.Hour, time.Hour
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		keep, err := st.Prune(ctx, grace)
+		if err == nil {
+			var n int
+			n, err = blobs.GC(keep, grace)
+			if n > 0 {
+				log.Info("removed unused blobs", "count", n)
+			}
+		}
+		if err != nil && ctx.Err() == nil {
+			log.Error("maintenance", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// parseSize reads a size in bytes, optionally with a K, M or G suffix
+// (powers of 1024).
+func parseSize(s string) (int64, error) {
+	num := strings.ToUpper(strings.TrimSpace(s))
+	shift := 0
+	if i := strings.LastIndexAny(num, "KMG"); i >= 0 && i == len(num)-1 {
+		shift = 10 * (1 + strings.IndexByte("KMG", num[i]))
+		num = num[:i]
+	}
+	n, err := strconv.ParseInt(num, 10, 64)
+	if err != nil || n < 0 || n > math.MaxInt64>>shift {
+		return 0, fmt.Errorf("%q is not a size like 1073741824, 512M or 1G", s)
+	}
+	return n << shift, nil
 }
 
 // signInProviders reads the Google and GitHub client settings. Each is on

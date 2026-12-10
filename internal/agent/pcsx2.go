@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -80,6 +81,9 @@ func ps2GameSerial(dirName string) (string, bool) {
 // Saves implements Emulator.
 func (p *PCSX2) Saves() ([]LocalSave, error) {
 	root := p.memcardsDir()
+	if err := savefs.RecoverFiles(root); err != nil {
+		return nil, err
+	}
 	cards, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -147,7 +151,7 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 		out = append(out, LocalSave{
 			Game:    k,
 			Profile: pcsx2DefaultProfile,
-			Save:    &savefs.Files{Root: root, Paths: paths},
+			Save:    ps2Files(root, strings.TrimPrefix(k, "ps2:"), paths),
 		})
 	}
 	return out, nil
@@ -165,5 +169,28 @@ func (p *PCSX2) SaveFor(game, profile string) (syncer.Save, bool, error) {
 	if norm, valid := ps2GameSerial(serial); !valid || norm != serial {
 		return nil, false, nil
 	}
-	return &savefs.Files{Root: p.memcardsDir()}, true, nil
+	return ps2Files(p.memcardsDir(), serial, nil), true, nil
+}
+
+// ps2Files is one PS2 game's folders inside memcards/. A pull may only write
+// files under <card>/<saveDir>/... where saveDir names this game's serial.
+func ps2Files(root, serial string, paths []string) *savefs.Files {
+	return &savefs.Files{
+		Root:  root,
+		Paths: paths,
+		Allow: func(mp string) error {
+			rel, ok := strings.CutPrefix(mp, manifest.AreaAccount+"/")
+			if !ok {
+				return fmt.Errorf("pcsx2: %s is not in the account area", mp)
+			}
+			parts := strings.Split(rel, "/")
+			if len(parts) < 3 || strings.HasPrefix(parts[0], ".") || strings.HasPrefix(parts[1], ".") {
+				return fmt.Errorf("pcsx2: %s is not inside a memory card save folder", mp)
+			}
+			if got, ok := ps2GameSerial(parts[1]); !ok || got != serial {
+				return fmt.Errorf("pcsx2: %s is not a save of ps2:%s", mp, serial)
+			}
+			return nil
+		},
+	}
 }

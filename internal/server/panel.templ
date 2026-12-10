@@ -58,7 +58,7 @@ templ page(title string, nav string) {
 				</div>
 			} else {
 				<main class="single">
-					<a class="brand" href="/">crossaver</a>
+					<a class="brand" href="/" hx-boost="false">crossaver</a>
 					{ children... }
 				</main>
 			}
@@ -249,10 +249,7 @@ templ signupPage(o loginOptions, email, next, problem string) {
 					<input type="hidden" name="next" value={ next }/>
 					<label for="email">Email</label>
 					<input id="email" type="email" name="email" value={ email } autocomplete="email" required autofocus?={ len(o.Providers) == 0 }/>
-					<label for="password">Password</label>
-					@passwordField("password", "password", "new-password", true)
-					<p class="hint">At least 8 characters.</p>
-					<button class="primary">Create account</button>
+					<button class="primary">Continue</button>
 				</form>
 			}
 		</section>
@@ -315,32 +312,41 @@ templ signupCodePage(email, next, problem string) {
 		<section class="box">
 			<h1>Check your email</h1>
 			if email != "" {
-				<p>We sent a confirmation link to <strong>{ email }</strong>. Open it, or enter the code here.</p>
+				<p>We sent a confirmation link to <strong>{ email }</strong>. Open it, or enter the code and choose a password here.</p>
 			} else {
-				<p>Enter the code from the confirmation email, or open the link in it.</p>
+				<p>Enter the code from the confirmation email and choose a password.</p>
 			}
 			<form method="post" action="/signup/code" hx-boost="false">
 				<input type="hidden" name="next" value={ next }/>
 				<label for="code">Code</label>
 				<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123 456" class="mono code-input" required autofocus/>
+				<label for="password">Password</label>
+				@passwordField("password", "password", "new-password", true)
+				<p class="hint">At least 8 characters.</p>
 				if problem != "" {
 					@problemText(problem)
 				}
-				<button class="primary">Confirm account</button>
+				<button class="primary">Create account</button>
 			</form>
 			<p class="hint">Nothing arrived after a minute? Check spam, or <a href={ templ.SafeURL("/signup?next=" + url.QueryEscape(next)) }>start again</a>.</p>
 		</section>
 	}
 }
 
-templ signupVerifyPage(token, next string) {
-	@page("Confirm account", "") {
+templ signupVerifyPage(token, next, problem string) {
+	@page("Choose a password", "") {
 		<section class="box">
-			<h1>Confirm your account</h1>
+			<h1>Choose a password</h1>
 			<form method="post" action="/signup/verify" hx-boost="false">
 				<input type="hidden" name="t" value={ token }/>
 				<input type="hidden" name="next" value={ next }/>
-				<button class="primary" autofocus>Confirm account</button>
+				<label for="password">Password</label>
+				@passwordField("password", "password", "new-password", true)
+				<p class="hint">At least 8 characters.</p>
+				if problem != "" {
+					@problemText(problem)
+				}
+				<button class="primary">Create account</button>
 			</form>
 		</section>
 	}
@@ -386,6 +392,7 @@ templ resetCodePage(email, problem string) {
 				<label for="password">New password</label>
 				@passwordField("password", "password", "new-password", true)
 				<p class="hint">At least 8 characters.</p>
+				@revokeCheck("Also unlink every device", true)
 				if problem != "" {
 					@problemText(problem)
 				}
@@ -405,6 +412,7 @@ templ resetVerifyPage(token, problem string) {
 				<label for="password">New password</label>
 				@passwordField("password", "password", "new-password", true)
 				<p class="hint">At least 8 characters.</p>
+				@revokeCheck("Also unlink every device", true)
 				if problem != "" {
 					@problemText(problem)
 				}
@@ -412,6 +420,14 @@ templ resetVerifyPage(token, problem string) {
 			</form>
 		</section>
 	}
+}
+
+// revokeCheck offers to unlink devices along with a password change.
+templ revokeCheck(label string, checked bool) {
+	<label class="check">
+		<input type="checkbox" name="revoke" value="1" checked?={ checked }/>
+		{ label }
+	</label>
 }
 
 // ----- Games -----
@@ -1026,6 +1042,12 @@ templ settingsPage(a store.Account, keys []store.Passkey, canAdd bool, ids []sto
 			}
 			<a class="button" href="/settings/tokens/new">Create a token</a>
 		</section>
+		if !a.Owner {
+			<section>
+				<h2>Delete account</h2>
+				<a class="button" href="/settings/delete">Delete account</a>
+			</section>
+		}
 	}
 }
 
@@ -1043,6 +1065,7 @@ templ passwordPage(hasPassword bool, problem string) {
 					<label for="password">New password</label>
 					@passwordField("password", "password", "new-password", true)
 					<p class="hint">At least 8 characters.</p>
+					@revokeCheck("Also unlink every device and delete access tokens", false)
 					if problem != "" {
 						@problemText(problem)
 					}
@@ -1068,6 +1091,28 @@ templ passwordPage(hasPassword bool, problem string) {
 				</form>
 			</section>
 		}
+	}
+}
+
+templ deleteAccountPage(hasPassword bool, problem string) {
+	@page("Delete account", "settings") {
+		<p class="crumbs"><a href="/settings">Settings</a></p>
+		<div class="pagehead">
+			<h1>Delete account</h1>
+		</div>
+		<section class="narrow-section">
+			<p>This deletes every save, device, player and token on this account. It can't be undone.</p>
+			<form method="post" action="/settings/delete" hx-boost="false">
+				if hasPassword {
+					<label for="current">Password</label>
+					@passwordField("current", "current", "current-password", false)
+				}
+				if problem != "" {
+					@problemText(problem)
+				}
+				<button class="primary">Delete my account</button>
+			</form>
+		</section>
 	}
 }
 

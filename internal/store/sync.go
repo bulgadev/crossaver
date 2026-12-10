@@ -20,6 +20,10 @@ var ErrUnbound = errors.New("store: profile is not bound to a player")
 // that needs a fresh plan. Nothing was stored.
 var ErrRetry = errors.New("store: line changed, plan again")
 
+// ErrMissingBlobs means a commit referred to a blob the account doesn't
+// hold a claim on (for example, an old uncommitted upload was pruned).
+var ErrMissingBlobs = errors.New("store: missing blobs")
+
 // Where a snapshot came from.
 const (
 	OriginSync    = "sync"    // a device sent it
@@ -64,11 +68,12 @@ func (s *Snapshot) rule() *syncrule.Snapshot {
 
 // SyncRequest is what a device reports for one game on one profile.
 type SyncRequest struct {
-	ProfileID   int64
-	GameID      string
-	GameTitle   string
-	Local       manifest.Manifest
-	GameVersion string
+	ProfileID    int64
+	GameID       string
+	GameTitle    string
+	Local        manifest.Manifest
+	GameVersion  string
+	RequireBlobs bool // check inside Commit's transaction that the account holds every blob
 }
 
 // Plan is the server's answer to a SyncRequest.
@@ -79,13 +84,16 @@ type Plan struct {
 	Head *Snapshot
 }
 
+// ErrBadGameID is wrapped by ValidateGameID's errors.
+var ErrBadGameID = errors.New("store: bad game id")
+
 // ValidateGameID checks "<platform>:<id>" with a known platform and valid id
 // characters (uppercase hex/dash for title IDs, uppercase alphanumeric/dash for
 // product codes such as GameCube, PSP and PS2).
 func ValidateGameID(id string) error {
 	platform, title, ok := strings.Cut(id, ":")
 	if !ok || title == "" || len(title) > 64 {
-		return fmt.Errorf("store: bad game id %q", id)
+		return fmt.Errorf("%w %q", ErrBadGameID, id)
 	}
 	hexOnly := true
 	switch platform {
@@ -93,16 +101,16 @@ func ValidateGameID(id string) error {
 	case "gc", "psp", "ps2":
 		hexOnly = false
 	default:
-		return fmt.Errorf("store: unknown platform %q", platform)
+		return fmt.Errorf("%w %q: unknown platform %q", ErrBadGameID, id, platform)
 	}
 	for _, c := range title {
 		if hexOnly {
 			if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c == '-') {
-				return fmt.Errorf("store: bad game id %q (use uppercase hex)", id)
+				return fmt.Errorf("%w %q (use uppercase hex)", ErrBadGameID, id)
 			}
 		} else {
 			if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c == '-') {
-				return fmt.Errorf("store: bad game id %q (use uppercase letters, digits or -)", id)
+				return fmt.Errorf("%w %q (use uppercase letters, digits or -)", ErrBadGameID, id)
 			}
 		}
 	}
@@ -111,6 +119,7 @@ func ValidateGameID(id string) error {
 
 // state is the rule's input, loaded inside a transaction.
 type state struct {
+	accountID  int64
 	lineID     int64
 	head       *Snapshot
 	base       *Snapshot
@@ -189,6 +198,11 @@ func (s *Store) Commit(ctx context.Context, req SyncRequest) (CommitResult, erro
 			return s.settle(ctx, tx, req.ProfileID, st)
 
 		case syncrule.Push:
+			if req.RequireBlobs {
+				if err := s.requireAccountBlobs(ctx, tx, st.accountID, req.Local); err != nil {
+					return err
+				}
+			}
 			var parent *int64
 			if st.head != nil {
 				parent = &st.head.ID
@@ -204,6 +218,11 @@ func (s *Store) Commit(ctx context.Context, req SyncRequest) (CommitResult, erro
 			return s.setBase(ctx, tx, req.ProfileID, st.lineID, snap.ID)
 
 		case syncrule.Conflict:
+			if req.RequireBlobs {
+				if err := s.requireAccountBlobs(ctx, tx, st.accountID, req.Local); err != nil {
+					return err
+				}
+			}
 			var parent *int64
 			if st.base != nil {
 				parent = &st.base.ID
@@ -212,18 +231,8 @@ func (s *Store) Commit(ctx context.Context, req SyncRequest) (CommitResult, erro
 			if err != nil {
 				return err
 			}
-			if st.conflictID != 0 {
-				_, err = tx.ExecContext(ctx, "UPDATE conflicts SET branch_id = ? WHERE id = ?", snap.ID, st.conflictID)
-			} else {
-				_, err = tx.ExecContext(ctx, `
-					INSERT INTO conflicts (line_id, profile_id, branch_id, opened_at)
-					VALUES (?, ?, ?, ?)`, st.lineID, req.ProfileID, snap.ID, s.unix())
-			}
-			if err != nil {
-				return err
-			}
 			res.Snapshot = &snap
-			return s.setBase(ctx, tx, req.ProfileID, st.lineID, snap.ID)
+			return s.branch(ctx, tx, req.ProfileID, st, snap.ID)
 
 		default: // Pull, Wait: the device's picture is out of date.
 			return ErrRetry
@@ -402,8 +411,11 @@ func (s *Store) Upload(ctx context.Context, accountID, lineID int64, m manifest.
 // everything the rule needs.
 func (s *Store) loadState(ctx context.Context, tx *sql.Tx, profileID int64, gameID, title string) (state, error) {
 	var st state
-	var playerID sql.NullInt64
-	err := tx.QueryRowContext(ctx, "SELECT player_id FROM profiles WHERE id = ?", profileID).Scan(&playerID)
+	var playerID, accountID sql.NullInt64
+	err := tx.QueryRowContext(ctx, `
+		SELECT p.player_id, pl.account_id
+		FROM profiles p LEFT JOIN players pl ON pl.id = p.player_id
+		WHERE p.id = ?`, profileID).Scan(&playerID, &accountID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, ErrNotFound
 	}
@@ -413,6 +425,7 @@ func (s *Store) loadState(ctx context.Context, tx *sql.Tx, profileID int64, game
 	if !playerID.Valid {
 		return st, ErrUnbound
 	}
+	st.accountID = accountID.Int64
 
 	if len(title) > 200 {
 		title = title[:200]
@@ -462,6 +475,21 @@ func (s *Store) loadState(ctx context.Context, tx *sql.Tx, profileID int64, game
 	return st, nil
 }
 
+func (s *Store) requireAccountBlobs(ctx context.Context, tx *sql.Tx, accountID int64, m manifest.Manifest) error {
+	for _, e := range m.Entries() {
+		var one int
+		err := tx.QueryRowContext(ctx,
+			"SELECT 1 FROM account_blobs WHERE account_id = ? AND hash = ?", accountID, e.SHA256).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrMissingBlobs
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // settle records that the profile holds the head, and closes its conflict
 // if it has one: the device got to the head's content on its own.
 func (s *Store) settle(ctx context.Context, tx *sql.Tx, profileID int64, st state) error {
@@ -475,6 +503,23 @@ func (s *Store) settle(ctx context.Context, tx *sql.Tx, profileID int64, st stat
 		return err
 	}
 	return nil
+}
+
+// branch makes snapshotID the tip of the profile's conflict on the line,
+// opening the conflict if there isn't one, and the profile's base.
+func (s *Store) branch(ctx context.Context, tx *sql.Tx, profileID int64, st state, snapshotID int64) error {
+	var err error
+	if st.conflictID != 0 {
+		_, err = tx.ExecContext(ctx, "UPDATE conflicts SET branch_id = ? WHERE id = ?", snapshotID, st.conflictID)
+	} else {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO conflicts (line_id, profile_id, branch_id, opened_at)
+			VALUES (?, ?, ?, ?)`, st.lineID, profileID, snapshotID, s.unix())
+	}
+	if err != nil {
+		return err
+	}
+	return s.setBase(ctx, tx, profileID, st.lineID, snapshotID)
 }
 
 func (s *Store) setBase(ctx context.Context, tx *sql.Tx, profileID, lineID, snapshotID int64) error {

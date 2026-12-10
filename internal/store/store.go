@@ -45,10 +45,13 @@ var migrateV7 string
 //go:embed migrate_v8.sql
 var migrateV8 string
 
+//go:embed migrate_v9.sql
+var migrateV9 string
+
 // schemaVersion is the version this code writes. Older databases are
 // migrated one step at a time on open; a fresh database runs every step,
 // so the migrations are tested on every test run.
-const schemaVersion = 8
+const schemaVersion = 9
 
 // ErrNotFound is returned when a looked-up row does not exist.
 var ErrNotFound = errors.New("store: not found")
@@ -138,6 +141,10 @@ func (s *Store) migrate() error {
 				_, err = tx.ExecContext(ctx, migrateV7)
 			case 8:
 				_, err = tx.ExecContext(ctx, migrateV8)
+			case 9:
+				if _, err = tx.ExecContext(ctx, migrateV9); err == nil {
+					err = sizeClaimedBlobs(ctx, tx)
+				}
 			}
 			if err != nil {
 				return fmt.Errorf("store: migrate to version %d: %w", next, err)
@@ -216,6 +223,21 @@ func claimExistingBlobs(ctx context.Context, tx *sql.Tx) error {
 	for _, c := range claims {
 		if _, err := tx.ExecContext(ctx,
 			"INSERT OR IGNORE INTO account_blobs (account_id, hash) VALUES (?, ?)", c.account, c.hash); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sizeClaimedBlobs fills in the size of every claimed blob a snapshot or
+// RetroArch file uses. A claim nothing uses stays at 0 and is pruned.
+func sizeClaimedBlobs(ctx context.Context, tx *sql.Tx) error {
+	sizes, err := usedBlobs(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for hash, size := range sizes {
+		if _, err := tx.ExecContext(ctx, "UPDATE account_blobs SET size = ? WHERE hash = ?", size, hash); err != nil {
 			return err
 		}
 	}

@@ -245,3 +245,36 @@ func TestRunSyncsWhenEmulatorCloses(t *testing.T) {
 		t.Fatalf("Run returned %v", err)
 	}
 }
+
+// An emulator that opens after the pass checked it gets no pull: the check
+// runs again right before writing.
+func TestPullHeldWhenEmulatorStartsMidPass(t *testing.T) {
+	srv := newTestServer(t)
+	dirA, dirB := t.TempDir(), t.TempDir()
+	mkfile(t, filepath.Join(dirA, "Mario.srm"), "from a")
+	a := srv.agentFor(&RetroArch{Dir: dirA})
+	b := srv.agentFor(&RetroArch{Dir: dirB})
+	pass(t, a)
+
+	calls := 0
+	b.processes = func() (map[string]bool, error) {
+		calls++
+		return map[string]bool{"retroarch": calls > 1}, nil
+	}
+	results, _, err := b.Pass(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || !errors.Is(results[0].Err, errStarted) {
+		t.Fatalf("results = %+v", results)
+	}
+	if got := read(t, filepath.Join(dirB, "Mario.srm")); got != "<missing>" {
+		t.Fatalf("pulled while running: %q", got)
+	}
+
+	b.processes = func() (map[string]bool, error) { return map[string]bool{}, nil }
+	pass(t, b)
+	if got := read(t, filepath.Join(dirB, "Mario.srm")); got != "from a" {
+		t.Fatalf("after close: %q", got)
+	}
+}

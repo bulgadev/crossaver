@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
 )
@@ -127,5 +128,79 @@ func TestMissingAreaIsEmpty(t *testing.T) {
 	m, err := d.Manifest()
 	if err != nil || !m.Empty() {
 		t.Fatalf("%+v %v", m, err)
+	}
+}
+
+// FAT and exFAT keep mtimes in 2-second steps, so a quick second write of
+// the same size looks unchanged. A hash taken that close to the mtime must
+// not be trusted.
+func TestHashCacheRacyWrite(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "game.srm")
+	mtime := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	set := func(body string) {
+		write(t, p, body)
+		if err := os.Chtimes(p, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := NewHashCache()
+	clock := mtime.Add(time.Second)
+	c.now = func() time.Time { return clock }
+
+	set("save-1")
+	if sum, _, _ := c.hash(p); sum != hashOf("save-1") {
+		t.Fatal("first hash wrong")
+	}
+	set("save-2") // same size, same mtime, within the tick
+	if sum, _, _ := c.hash(p); sum != hashOf("save-2") {
+		t.Fatal("second write in the same mtime tick was missed")
+	}
+
+	// Once a hash was taken well after the mtime, the cache is trusted.
+	clock = mtime.Add(10 * time.Second)
+	c.hash(p)
+	set("save-3")
+	if sum, _, _ := c.hash(p); sum != hashOf("save-2") {
+		t.Fatal("cache not used for a settled file")
+	}
+}
+
+func TestDirRejectsCaseCollisions(t *testing.T) {
+	acc := filepath.Join(t.TempDir(), "acc")
+	write(t, filepath.Join(acc, "keep.bin"), "keep")
+	d := Dir{Areas: map[string]string{"account": acc}}
+	want, _ := manifest.New([]manifest.Entry{
+		{Path: "account/Save.bin", Size: 1, SHA256: hashOf("x")},
+		{Path: "account/save.bin", Size: 1, SHA256: hashOf("y")},
+	})
+	if err := d.Replace(want, fetchFrom("x", "y")); err == nil || !strings.Contains(err.Error(), "differ only in case") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(acc + newSuffix); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("staged before rejecting")
+	}
+}
+
+func TestWindowsName(t *testing.T) {
+	for rel, ok := range map[string]bool{
+		"Snes9x/Super Mario World (USA).srm": true,
+		"Card A/01-GALE-Replay.gci":          true,
+		"Game (v1.1).srm":                    true,
+		"CONSOLE.srm":                        true,
+		"COM0.srm":                           true,
+		"Re:Zero.srm":                        false,
+		"game.srm:stream":                    false,
+		"dir./game.srm":                      false,
+		"game.srm ":                          false,
+		"con":                                false,
+		"saves/NUL.srm":                      false,
+		"Aux .txt":                           false,
+		"lpt9":                               false,
+		"COM1.srm":                           false,
+		"what?.srm":                          false,
+	} {
+		if err := windowsName(rel); (err == nil) != ok {
+			t.Errorf("windowsName(%q) = %v, want ok=%v", rel, err, ok)
+		}
 	}
 }

@@ -24,6 +24,7 @@ type Public struct {
 	Store *store.Store
 	Blobs *blobstore.Store
 	Log   *slog.Logger
+	Quota int64 // see Config.AccountQuota
 }
 
 //go:embed openapi.yaml
@@ -88,6 +89,7 @@ const (
 	codeBadRequest   = "bad_request"
 	codeNotCurrent   = "not_current" // the upload's base isn't the current version
 	codeBadUpload    = "bad_upload"  // the upload isn't a save for this game
+	codeTooLarge     = "too_large"   // the account's storage is full
 	codeInternal     = "internal"
 )
 
@@ -332,25 +334,29 @@ func (p *Public) upload(w http.ResponseWriter, r *http.Request, t store.AccessTo
 	if head, err := p.Store.Snapshot(r.Context(), t.AccountID, l.Head.ID); err == nil {
 		current = head.Manifest
 	}
-	files, err := receiveZip(w, r, p.Blobs)
+	err = storageFull(r.Context(), p.Store, t.AccountID, p.Quota)
+	var files []transfer.File
+	if err == nil {
+		files, err = receiveZip(w, r, p.Blobs)
+	}
 	var res transfer.Result
 	if err == nil {
 		res, err = transfer.Detect(l.GameID, current, files)
 	}
+	if err == nil {
+		err = p.Store.ClaimBlobs(r.Context(), t.AccountID, p.Quota, res.Manifest.Entries()...)
+	}
 	if err != nil {
 		var problem transfer.Problem
-		if errors.As(err, &problem) || errors.Is(err, transfer.ErrOtherGame) {
+		switch {
+		case errors.As(err, &problem) || errors.Is(err, transfer.ErrOtherGame):
 			p.fail(w, r, http.StatusUnprocessableEntity, apiError{Code: codeBadUpload, Message: err.Error()})
-			return
-		}
-		p.failStore(w, r, err)
-		return
-	}
-	for _, e := range res.Manifest.Entries() {
-		if err := p.Store.ClaimBlob(r.Context(), t.AccountID, e.SHA256); err != nil {
+		case errors.Is(err, store.ErrQuotaExceeded):
+			p.fail(w, r, http.StatusRequestEntityTooLarge, apiError{Code: codeTooLarge, Message: "the account's storage is full"})
+		default:
 			p.failStore(w, r, err)
-			return
 		}
+		return
 	}
 	snap, changed, err := p.Store.Upload(r.Context(), t.AccountID, l.ID, res.Manifest, store.OriginAPI, &base)
 	if errors.Is(err, store.ErrNotCurrent) {

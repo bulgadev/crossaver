@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -32,9 +34,20 @@ const (
 	signupCookie  = "crossaver_signup"
 	resetCookie   = "crossaver_reset"
 
-	maxPasswordFailures = 10
-	passwordLockWindow  = 15 * time.Minute
-	maxTrackedEmails    = 10_000
+	// Wrong passwords allowed per address, and per client IP, in
+	// passwordLockWindow.
+	maxPasswordFailures   = 10
+	maxPasswordFailuresIP = 30
+	passwordLockWindow    = 15 * time.Minute
+	// Emails the sign-in, sign-up and reset forms send per client IP, and
+	// in all, per hour. Each address also gets at most five an hour (see
+	// store.StartLogin).
+	mailsPerIP   = 10
+	mailsPerHour = 100
+	// Passkey sign-ins a client IP may start per minute.
+	passkeyStartsPerIP = 30
+	// maxTrackedKeys caps the addresses or IPs each limiter remembers.
+	maxTrackedKeys = 10_000
 )
 
 // loginOptions says which ways in the sign-in and sign-up pages offer.
@@ -54,73 +67,138 @@ func (p *panel) loginOptions() loginOptions {
 	}
 }
 
-// passwordLimiter slows down repeated wrong passwords per email address.
-// Kept in memory so failed guesses never write to SQLite.
-type passwordLimiter struct {
-	mu       sync.Mutex
-	failures map[string][]time.Time
+// rateLimiter counts events per key (an address, an IP) over a sliding
+// window. It lives in memory, so failed guesses never write to SQLite.
+type rateLimiter struct {
+	limit   int
+	window  time.Duration
+	maxKeys int
+
+	mu   sync.Mutex
+	hits map[string][]time.Time // oldest first
 }
 
-func newPasswordLimiter() *passwordLimiter {
-	return &passwordLimiter{failures: map[string][]time.Time{}}
+func newRateLimiter(limit int, window time.Duration, maxKeys int) *rateLimiter {
+	return &rateLimiter{limit: limit, window: window, maxKeys: maxKeys, hits: map[string][]time.Time{}}
 }
 
-func (l *passwordLimiter) blocked(email string) bool {
-	if l == nil || email == "" {
-		return false
-	}
+// blocked reports whether key has used up its limit.
+func (l *rateLimiter) blocked(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	cutoff := time.Now().Add(-passwordLockWindow)
-	times := pruneTimes(l.failures[email], cutoff)
-	if len(times) == 0 {
-		delete(l.failures, email)
-		return false
-	}
-	l.failures[email] = times
-	return len(times) >= maxPasswordFailures
+	return len(l.recent(key, time.Now())) >= l.limit
 }
 
-func (l *passwordLimiter) fail(email string) {
-	if l == nil || email == "" {
-		return
-	}
+// add counts an event for key.
+func (l *rateLimiter) add(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.record(key, time.Now())
+}
+
+// allow counts an event for key and reports whether it was within the
+// limit. Refused events don't count.
+func (l *rateLimiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
-	cutoff := now.Add(-passwordLockWindow)
-	if len(l.failures) >= maxTrackedEmails {
-		for k, v := range l.failures {
-			if kept := pruneTimes(v, cutoff); len(kept) == 0 {
-				delete(l.failures, k)
-			} else {
-				l.failures[k] = kept
-			}
-		}
-		if len(l.failures) >= maxTrackedEmails {
-			return
-		}
+	if len(l.recent(key, now)) >= l.limit {
+		return false
 	}
-	l.failures[email] = append(pruneTimes(l.failures[email], cutoff), now)
+	l.record(key, now)
+	return true
 }
 
-func (l *passwordLimiter) reset(email string) {
-	if l == nil || email == "" {
-		return
-	}
+// reset forgets key's events.
+func (l *rateLimiter) reset(key string) {
 	l.mu.Lock()
-	delete(l.failures, email)
+	delete(l.hits, key)
 	l.mu.Unlock()
 }
 
-func pruneTimes(in []time.Time, cutoff time.Time) []time.Time {
-	out := in[:0]
-	for _, t := range in {
-		if t.After(cutoff) {
-			out = append(out, t)
+// recent drops key's events that fell out of the window and returns the
+// rest.
+func (l *rateLimiter) recent(key string, now time.Time) []time.Time {
+	times := l.hits[key]
+	cutoff := now.Add(-l.window)
+	i := 0
+	for i < len(times) && !times[i].After(cutoff) {
+		i++
+	}
+	if i == len(times) {
+		delete(l.hits, key)
+		return nil
+	}
+	l.hits[key] = times[i:]
+	return times[i:]
+}
+
+// record adds an event. A new key over maxKeys pushes out the key that
+// went quiet longest, rather than going uncounted: otherwise a flood of
+// made-up keys would switch the limit off for a real one.
+func (l *rateLimiter) record(key string, now time.Time) {
+	if _, ok := l.hits[key]; !ok && len(l.hits) >= l.maxKeys {
+		var oldest string
+		var oldestAt time.Time
+		for k := range l.hits {
+			last := l.recent(k, now)
+			if last == nil {
+				continue // expired, and recent deleted it
+			}
+			if at := last[len(last)-1]; oldestAt.IsZero() || at.Before(oldestAt) {
+				oldest, oldestAt = k, at
+			}
+		}
+		if len(l.hits) >= l.maxKeys {
+			delete(l.hits, oldest)
 		}
 	}
-	return out
+	l.hits[key] = append(l.recent(key, now), now)
+}
+
+// clientIP is the address a request came from. Behind a reverse proxy
+// every request comes from the proxy, so with trustProxy it reads the
+// address the proxy passed on. Without it those headers are ignored,
+// since anyone can send them.
+func clientIP(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		forwarded, _, _ := strings.Cut(r.Header.Get("X-Forwarded-For"), ",")
+		for _, v := range []string{r.Header.Get("CF-Connecting-IP"), r.Header.Get("X-Real-IP"), forwarded} {
+			if a, err := netip.ParseAddr(strings.TrimSpace(v)); err == nil {
+				return a.Unmap().String()
+			}
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// rateKey is what per-IP limits count against: the client's IP, or for
+// IPv6 its /64, since one connection is usually handed a whole /64.
+func rateKey(r *http.Request, trustProxy bool) string {
+	ip := clientIP(r, trustProxy)
+	if a, err := netip.ParseAddr(ip); err == nil && a.Is6() && !a.Is4In6() {
+		p, _ := a.Prefix(64)
+		return p.String()
+	}
+	return ip
+}
+
+// mailLimited counts a request to send an email against r's IP and the
+// whole server, and says why it can't go out if it can't. It runs before
+// any account is looked up, so it answers the same whether the address
+// has an account or not.
+func (p *panel) mailLimited(r *http.Request) string {
+	if !p.mailPerIP.allow(rateKey(r, p.TrustProxy)) {
+		return "Too many emails asked for from your network. Try again in an hour."
+	}
+	if !p.mailTotal.allow("") {
+		return "This server has sent too many emails this hour. Try again later."
+	}
+	return ""
 }
 
 func (p *panel) secure(r *http.Request) bool {
@@ -320,7 +398,8 @@ func (p *panel) loginPassword(w http.ResponseWriter, r *http.Request) {
 	password := r.FormValue("password")
 
 	normEmail, _ := store.NormalizeEmail(rawEmail)
-	if p.pwLimit.blocked(normEmail) {
+	ip := rateKey(r, p.TrustProxy)
+	if p.pwPerIP.blocked(ip) || p.pwPerEmail.blocked(normEmail) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		p.render(w, r, loginPage(p.loginOptions(), rawEmail, next,
 			"Too many failed attempts. Wait a few minutes, or reset your password."))
@@ -328,7 +407,8 @@ func (p *panel) loginPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := p.Store.AuthenticatePassword(ctx, rawEmail, password)
 	if errors.Is(err, store.ErrInvalidCredentials) {
-		p.pwLimit.fail(normEmail)
+		p.pwPerIP.add(ip)
+		p.pwPerEmail.add(normEmail)
 		w.WriteHeader(http.StatusUnauthorized)
 		p.render(w, r, loginPage(p.loginOptions(), rawEmail, next, "Incorrect email or password."))
 		return
@@ -337,7 +417,7 @@ func (p *panel) loginPassword(w http.ResponseWriter, r *http.Request) {
 		p.fail(w, r, err)
 		return
 	}
-	p.pwLimit.reset(a.Email)
+	p.pwPerEmail.reset(a.Email)
 	p.startSession(w, r, a, next)
 }
 
@@ -366,6 +446,11 @@ func (p *panel) emailLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		p.render(w, r, emailLoginPage(true, r.FormValue("email"), next, "Enter a valid email address."))
+		return
+	}
+	if problem := p.mailLimited(r); problem != "" {
+		w.WriteHeader(http.StatusTooManyRequests)
+		p.render(w, r, emailLoginPage(true, email, next, problem))
 		return
 	}
 
@@ -504,7 +589,7 @@ func (p *panel) finishLogin(w http.ResponseWriter, r *http.Request, email, next 
 	p.startSession(w, r, a, next)
 }
 
-// ----- Sign-up (email + password, verified by email) -----
+// ----- Sign-up (email, then a password once the address is confirmed) -----
 
 func (p *panel) signupForm(w http.ResponseWriter, r *http.Request) {
 	if need, err := p.Store.NeedsSetup(r.Context()); err == nil && need {
@@ -535,32 +620,21 @@ func (p *panel) signup(w http.ResponseWriter, r *http.Request) {
 		p.render(w, r, signupPage(p.loginOptions(), r.FormValue("email"), next, "Enter a valid email address."))
 		return
 	}
-	password := r.FormValue("password")
-	if err := store.ValidatePassword(password); err != nil {
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		p.render(w, r, signupPage(p.loginOptions(), email, next, passwordProblem(err)))
+	if problem := p.mailLimited(r); problem != "" {
+		w.WriteHeader(http.StatusTooManyRequests)
+		p.render(w, r, signupPage(p.loginOptions(), email, next, problem))
 		return
 	}
 
-	// If an account already exists, discard the submitted password so an
-	// attacker can never overwrite someone else's password. The email lets
-	// the real owner sign in instead, and the page looks identical either way.
+	// The page looks the same whether or not the address has an account;
+	// only the email says which.
 	_, err = p.Store.AccountByEmail(ctx, email)
 	exists := err == nil
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		p.fail(w, r, err)
 		return
 	}
-	var pwHash string
-	if !exists {
-		pwHash, err = store.HashPassword(password)
-		if err != nil {
-			p.fail(w, r, err)
-			return
-		}
-	}
-
-	l, err := p.Store.StartSignup(ctx, email, pwHash)
+	l, err := p.Store.StartSignup(ctx, email)
 	if errors.Is(err, store.ErrRateLimited) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		p.render(w, r, signupPage(p.loginOptions(), email, next,
@@ -580,7 +654,7 @@ func (p *panel) signup(w http.ResponseWriter, r *http.Request) {
 	body := signupEmail(link, l.Code)
 	if exists {
 		subject = "Your crossaver account"
-		body = existingAccountEmail(link, l.Code)
+		body = existingAccountEmail(p.BaseURL)
 	}
 	if err := p.Mail.Send(ctx, email, subject, body); err != nil {
 		p.Log.Error("sending sign-up email", "error", err)
@@ -608,19 +682,21 @@ create an account, you can ignore this email.
 `, link, code[:3], code[3:])
 }
 
-func existingAccountEmail(link, code string) string {
+// existingAccountEmail answers a sign-up for an address that has an
+// account. It has no link or code: there's nothing to confirm, and the
+// account's password stays whatever its owner set.
+func existingAccountEmail(baseURL string) string {
 	return fmt.Sprintf(`Someone asked to create a crossaver account with this address, which
-already has one.
+already has one. If that was you, sign in instead:
 
-If that was you, sign in with this link:
+%s/login
 
-%s
+Forgot your password? Reset it here:
 
-Or type this code on the confirmation page: %s %s
+%s/login/reset
 
-Your password hasn't changed. If you didn't ask for this, you can ignore
-this email.
-`, link, code[:3], code[3:])
+If it wasn't you, you can ignore this email. Nothing has changed.
+`, baseURL, baseURL)
 }
 
 func (p *panel) signupCodeForm(w http.ResponseWriter, r *http.Request) {
@@ -639,7 +715,13 @@ func (p *panel) signupCode(w http.ResponseWriter, r *http.Request) {
 			"This browser didn't ask for that code. Fill in the form again, or use the link in the email."))
 		return
 	}
-	a, created, err := p.Store.FinishSignupCode(r.Context(), c.Value, r.FormValue("code"), p.Registration)
+	password := r.FormValue("password")
+	if err := store.ValidatePassword(password); err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, signupCodePage("", next, passwordProblem(err)))
+		return
+	}
+	a, err := p.Store.FinishSignupCode(r.Context(), c.Value, r.FormValue("code"), password, p.Registration)
 	switch {
 	case errors.Is(err, store.ErrWrongCode):
 		w.WriteHeader(http.StatusUnauthorized)
@@ -648,19 +730,20 @@ func (p *panel) signupCode(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		p.render(w, r, signupPage(p.loginOptions(), "", next,
 			"That confirmation expired, was already used, or had too many wrong codes. Start again."))
+	case errors.Is(err, store.ErrEmailTaken):
+		w.WriteHeader(http.StatusConflict)
+		p.render(w, r, loginPage(p.loginOptions(), "", next, emailTaken))
 	case err != nil:
 		p.fail(w, r, err)
 	default:
-		if created {
-			p.Log.Info("account created", "account", a.ID)
-		}
+		p.Log.Info("account created", "account", a.ID)
 		p.startSession(w, r, a, next)
 	}
 }
 
 func (p *panel) signupVerifyForm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	p.render(w, r, signupVerifyPage(q.Get("t"), safeNext(q.Get("next"))))
+	p.render(w, r, signupVerifyPage(q.Get("t"), safeNext(q.Get("next")), ""))
 }
 
 func (p *panel) signupVerify(w http.ResponseWriter, r *http.Request) {
@@ -669,7 +752,18 @@ func (p *panel) signupVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := safeNext(r.FormValue("next"))
-	a, created, err := p.Store.FinishSignupLink(r.Context(), r.FormValue("t"), p.Registration)
+	token, password := r.FormValue("t"), r.FormValue("password")
+	if err := store.ValidatePassword(password); err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.render(w, r, signupVerifyPage(token, next, passwordProblem(err)))
+		return
+	}
+	a, err := p.Store.FinishSignupLink(r.Context(), token, password, p.Registration)
+	if errors.Is(err, store.ErrEmailTaken) {
+		w.WriteHeader(http.StatusConflict)
+		p.render(w, r, loginPage(p.loginOptions(), "", next, emailTaken))
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		w.WriteHeader(http.StatusUnauthorized)
 		p.render(w, r, loginPage(p.loginOptions(), "", next,
@@ -680,11 +774,11 @@ func (p *panel) signupVerify(w http.ResponseWriter, r *http.Request) {
 		p.fail(w, r, err)
 		return
 	}
-	if created {
-		p.Log.Info("account created", "account", a.ID)
-	}
+	p.Log.Info("account created", "account", a.ID)
 	p.startSession(w, r, a, next)
 }
+
+const emailTaken = "That address already has an account. Sign in, or reset its password."
 
 // ----- Password reset -----
 
@@ -710,6 +804,11 @@ func (p *panel) reset(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		p.render(w, r, resetRequestPage(true, r.FormValue("email"), "Enter a valid email address."))
+		return
+	}
+	if problem := p.mailLimited(r); problem != "" {
+		w.WriteHeader(http.StatusTooManyRequests)
+		p.render(w, r, resetRequestPage(true, email, problem))
 		return
 	}
 
@@ -789,9 +888,7 @@ func (p *panel) resetCode(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		p.fail(w, r, err)
 	default:
-		p.pwLimit.reset(a.Email)
-		p.Log.Info("password reset", "account", a.ID)
-		p.startSession(w, r, a, "/")
+		p.finishReset(w, r, a)
 	}
 }
 
@@ -822,8 +919,21 @@ func (p *panel) resetVerify(w http.ResponseWriter, r *http.Request) {
 		p.fail(w, r, err)
 		return
 	}
-	p.pwLimit.reset(a.Email)
-	p.Log.Info("password reset", "account", a.ID)
+	p.finishReset(w, r, a)
+}
+
+// finishReset signs in after a password reset. The store already signed
+// out every browser and deleted the access tokens; devices stay linked
+// unless the form asked to unlink them too.
+func (p *panel) finishReset(w http.ResponseWriter, r *http.Request, a store.Account) {
+	if r.FormValue("revoke") != "" {
+		if err := p.Store.RevokeAllDevicesAndTokens(r.Context(), a.ID); err != nil {
+			p.fail(w, r, err)
+			return
+		}
+	}
+	p.pwPerEmail.reset(a.Email)
+	p.Log.Info("password reset", "account", a.ID, "devices_unlinked", r.FormValue("revoke") != "")
 	p.startSession(w, r, a, "/")
 }
 
@@ -836,23 +946,16 @@ func (p *panel) passwordForm(w http.ResponseWriter, r *http.Request, a store.Acc
 func (p *panel) updatePassword(w http.ResponseWriter, r *http.Request, a store.Account) {
 	ctx := r.Context()
 	if a.HasPassword {
-		if p.pwLimit.blocked(a.Email) {
-			w.WriteHeader(http.StatusTooManyRequests)
-			p.render(w, r, passwordPage(true, "Too many failed attempts. Wait a few minutes and try again."))
-			return
-		}
-		ok, err := p.Store.CheckPassword(ctx, a.ID, r.FormValue("current"))
+		status, problem, err := p.checkCurrent(r, a)
 		if err != nil {
 			p.fail(w, r, err)
 			return
 		}
-		if !ok {
-			p.pwLimit.fail(a.Email)
-			w.WriteHeader(http.StatusUnauthorized)
-			p.render(w, r, passwordPage(true, "Current password isn't right."))
+		if problem != "" {
+			w.WriteHeader(status)
+			p.render(w, r, passwordPage(true, problem))
 			return
 		}
-		p.pwLimit.reset(a.Email)
 	}
 	next := r.FormValue("password")
 	if err := store.ValidatePassword(next); err != nil {
@@ -870,8 +973,72 @@ func (p *panel) updatePassword(w http.ResponseWriter, r *http.Request, a store.A
 			return
 		}
 	}
-	p.Log.Info("password updated", "account", a.ID)
+	if r.FormValue("revoke") != "" {
+		if err := p.Store.RevokeAllDevicesAndTokens(ctx, a.ID); err != nil {
+			p.fail(w, r, err)
+			return
+		}
+	}
+	p.Log.Info("password updated", "account", a.ID, "devices_unlinked", r.FormValue("revoke") != "")
 	http.Redirect(w, r, "/settings?did=password", http.StatusSeeOther)
+}
+
+// checkCurrent checks the current password a signed-in account typed to
+// confirm a change, counting wrong ones as sign-in does. It returns the
+// status and problem to show when the password doesn't pass.
+func (p *panel) checkCurrent(r *http.Request, a store.Account) (int, string, error) {
+	ip := rateKey(r, p.TrustProxy)
+	if p.pwPerIP.blocked(ip) || p.pwPerEmail.blocked(a.Email) {
+		return http.StatusTooManyRequests, "Too many failed attempts. Wait a few minutes and try again.", nil
+	}
+	ok, err := p.Store.CheckPassword(r.Context(), a.ID, r.FormValue("current"))
+	if err != nil {
+		return 0, "", err
+	}
+	if !ok {
+		p.pwPerIP.add(ip)
+		p.pwPerEmail.add(a.Email)
+		return http.StatusUnauthorized, "Current password isn't right.", nil
+	}
+	p.pwPerEmail.reset(a.Email)
+	return 0, "", nil
+}
+
+// ----- Settings: delete account -----
+
+func (p *panel) deleteAccountForm(w http.ResponseWriter, r *http.Request, a store.Account) {
+	if a.Owner {
+		http.Redirect(w, r, "/settings", http.StatusSeeOther)
+		return
+	}
+	p.render(w, r, deleteAccountPage(a.HasPassword, ""))
+}
+
+func (p *panel) deleteAccount(w http.ResponseWriter, r *http.Request, a store.Account) {
+	if a.Owner {
+		w.WriteHeader(http.StatusForbidden)
+		p.render(w, r, messagePage("Can't delete this account", "The owner's account runs this server, so it can't be deleted."))
+		return
+	}
+	if a.HasPassword {
+		status, problem, err := p.checkCurrent(r, a)
+		if err != nil {
+			p.fail(w, r, err)
+			return
+		}
+		if problem != "" {
+			w.WriteHeader(status)
+			p.render(w, r, deleteAccountPage(true, problem))
+			return
+		}
+	}
+	if err := p.Store.DeleteAccount(r.Context(), a.ID); err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	p.Log.Info("account deleted", "account", a.ID)
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
 func (p *panel) logout(w http.ResponseWriter, r *http.Request, _ store.Account) {

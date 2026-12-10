@@ -85,7 +85,8 @@ Every error response has a JSON body:
 | `not_found` | 404 | No such pairing, snapshot or blob. |
 | `missing_blobs` | 409 | The commit references blobs that aren't uploaded. `missing` lists them. |
 | `retry` | 409 | The line changed between plan and commit in a way that needs a new plan. Call `/sync` again. |
-| `too_large` | 413 | A blob or request body exceeds the limit. |
+| `too_large` | 413 | A blob or request body exceeds the limit, or the account's storage is full. |
+| `rate_limited` | 429 | Too many pairings started from this network. Try again later. |
 | `internal` | 500 | A server fault. Details are in the server log, not in the response. |
 
 ## Pairing
@@ -104,6 +105,10 @@ POST /api/v1/pair/poll   {"poll_secret": "..."}
 → 200 {"status": "approved", "token": "cxd_...", "device_id": 4}
 → 404 not_found      (expired, or the token was already collected)
 ```
+
+Anyone can start a pairing, so each network may start 20 every 15
+minutes, and the server holds at most 10,000 codes waiting for approval;
+past either it answers `429 rate_limited`.
 
 Codes use 32 characters with the easily confused ones left out (no
 `0/O`, `1/I/L`), and the panel accepts them in any case, with or without

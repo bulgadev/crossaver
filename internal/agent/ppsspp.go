@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -94,6 +95,9 @@ func pspGameID(dirName string) (string, bool) {
 // Saves implements Emulator.
 func (p *PPSSPP) Saves() ([]LocalSave, error) {
 	root := p.saveDataDir()
+	if err := savefs.RecoverFiles(root); err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -171,7 +175,7 @@ func (p *PPSSPP) Saves() ([]LocalSave, error) {
 			Game:    g.game,
 			Title:   g.title,
 			Profile: ppssppDefaultProfile,
-			Save:    &savefs.Files{Root: root, Paths: g.paths},
+			Save:    pspFiles(root, strings.TrimPrefix(g.game, "psp:"), g.paths),
 		})
 	}
 	return out, nil
@@ -188,7 +192,30 @@ func (p *PPSSPP) SaveFor(game, profile string) (syncer.Save, bool, error) {
 	if _, valid := pspGameID(id); !valid || len(id) != 9 {
 		return nil, false, nil
 	}
-	return &savefs.Files{Root: p.saveDataDir()}, true, nil
+	return pspFiles(p.saveDataDir(), id, nil), true, nil
+}
+
+// pspFiles is one PSP game's slot folders under SAVEDATA/. A pull may only
+// write files inside a slot folder whose prefix names this game.
+func pspFiles(root, id string, paths []string) *savefs.Files {
+	return &savefs.Files{
+		Root:  root,
+		Paths: paths,
+		Allow: func(mp string) error {
+			rel, ok := strings.CutPrefix(mp, manifest.AreaAccount+"/")
+			if !ok {
+				return fmt.Errorf("ppsspp: %s is not in the account area", mp)
+			}
+			slot, rest, ok := strings.Cut(rel, "/")
+			if !ok || rest == "" || strings.HasPrefix(slot, ".") {
+				return fmt.Errorf("ppsspp: %s is not inside a save slot folder", mp)
+			}
+			if gid, ok := pspGameID(slot); !ok || gid != id {
+				return fmt.Errorf("ppsspp: %s is not a save of psp:%s", mp, id)
+			}
+			return nil
+		},
+	}
 }
 
 // readPSPSFOTitle extracts the UTF-8 TITLE string from a PSP PARAM.SFO file.

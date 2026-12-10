@@ -83,6 +83,7 @@ Every error is JSON, `{"code": "…", "message": "…"}`:
 | 404 | `not_found` | no such game, version or device on this account |
 | 409 | `not_current` | the upload's base isn't the current version |
 | 413 | | the upload is over 2 GiB |
+| 413 | `too_large` | the account's storage is full |
 | 422 | `bad_upload` | not a zip, another game's save, several saves, or empty |
 | 500 | `internal` | the server's log has the details |
 

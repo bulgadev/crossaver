@@ -115,6 +115,7 @@ it, then commit in one step that can't be left half done.
 | Client | Staging | Commit |
 |---|---|---|
 | PC agent, Wii U | `<folder>.crossaver-new`, per area | rename swap through `<folder>.crossaver-old`, repaired on next scan if interrupted |
+| PC agent, shared save folders (RetroArch, GameCube, PSP, PS2) | each file staged next to its place | each file renamed in, the old one kept as `<file>.crossaver-old` until all are in, undone on failure ([pc-agent.md](pc-agent.md#restores)) |
 | Switch | writes inside the mounted save filesystem | `fsFsCommit`, which is journaled |
 
 Emulators are only touched while closed. On consoles, a save is only
@@ -132,7 +133,7 @@ internal/store/          SQLite: accounts, lines, snapshots, conflicts
 internal/blobstore/      content-addressed files
 internal/server/         HTTP API and web panel
 internal/client/         Go client for the API
-internal/savefs/         folder-backed saves with staged replace
+internal/savefs/         folder-backed and shared-folder saves with staged replace
 internal/syncer/         the Go sync engine
 internal/agent/          emulator layouts and the agent loop
 console/core/            the C++ sync engine, with native tests and cxs-core

@@ -11,7 +11,6 @@ import com.bulgaaw.crossaver.model.EmulatorSpec
 import com.bulgaaw.crossaver.model.PairStart
 import com.bulgaaw.crossaver.model.ProbeResult
 import com.bulgaaw.crossaver.model.SyncReport
-import com.bulgaaw.crossaver.sync.SyncWorker
 import com.bulgaaw.crossaver.util.StorageHelper
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -300,15 +299,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateAutoSync(enabled: Boolean, minutes: Long) {
-        store.saveAutoSync(enabled, minutes)
-        SyncWorker.schedulePeriodic(getApplication(), enabled, minutes)
-        _state.update { it.copy(config = store.load()) }
-    }
-
     fun unlinkDevice() {
         pollJob?.cancel()
-        SyncWorker.schedulePeriodic(getApplication(), false, 30L)
         store.clearPairing()
         _state.update {
             it.copy(

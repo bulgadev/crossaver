@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/syncrule"
 )
 
 // WebDAVProfileLocalID is the profile local_id used by RetroArch Cloud Sync
@@ -118,9 +119,18 @@ func (s *Store) CreateWebDAVDevice(ctx context.Context, accountID int64, name st
 	return dev, prof, token, nil
 }
 
-// WebDAVProfile ensures the WebDAV profile exists for a device and returns it.
-// If the profile is not bound to a player, ErrUnbound is returned.
+// WebDAVProfile ensures the WebDAV profile exists for a RetroArch device and
+// returns it. Any other device is ErrNotFound, and gets no profile. If the
+// profile is not bound to a player, ErrUnbound is returned.
 func (s *Store) WebDAVProfile(ctx context.Context, deviceID int64) (Profile, error) {
+	var kind string
+	err := s.db.QueryRowContext(ctx, "SELECT kind FROM devices WHERE id = ?", deviceID).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && kind != "retroarch") {
+		return Profile{}, ErrNotFound
+	}
+	if err != nil {
+		return Profile{}, err
+	}
 	p, err := s.UpsertProfile(ctx, deviceID, WebDAVProfileLocalID, "RetroArch Cloud Sync")
 	if err != nil {
 		return Profile{}, err
@@ -150,18 +160,35 @@ func (s *Store) BlobMD5(ctx context.Context, sha256Hash string) (string, error) 
 	return md5Hash, err
 }
 
-// UpsertWebDAVFile stores or updates one non-save file for RetroArch Cloud Sync.
+// maxWebDAVFiles caps a player's non-save RetroArch files. Empty files
+// cost no storage quota, so without it they could pile up without end.
+const maxWebDAVFiles = 10_000
+
+// UpsertWebDAVFile stores or updates one non-save file for RetroArch Cloud
+// Sync. A new path past maxWebDAVFiles is ErrQuotaExceeded.
 func (s *Store) UpsertWebDAVFile(ctx context.Context, playerID int64, path, sha256Hash, md5Hash string, size int64) error {
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO webdav_files (player_id, path, sha256, md5, size, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (player_id, path) DO UPDATE SET
-			sha256 = excluded.sha256,
-			md5 = excluded.md5,
-			size = excluded.size,
-			updated_at = excluded.updated_at`,
-		playerID, path, sha256Hash, md5Hash, size, s.unix())
-	return err
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var exists, count int
+		err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*), COALESCE(SUM(path = ?), 0) FROM webdav_files WHERE player_id = ?`,
+			path, playerID).Scan(&count, &exists)
+		if err != nil {
+			return err
+		}
+		if exists == 0 && count >= maxWebDAVFiles {
+			return ErrQuotaExceeded
+		}
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO webdav_files (player_id, path, sha256, md5, size, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (player_id, path) DO UPDATE SET
+				sha256 = excluded.sha256,
+				md5 = excluded.md5,
+				size = excluded.size,
+				updated_at = excluded.updated_at`,
+			playerID, path, sha256Hash, md5Hash, size, s.unix())
+		return err
+	})
 }
 
 // WebDAVFile looks up one non-save file by path (matching case-insensitively
@@ -173,7 +200,9 @@ func (s *Store) WebDAVFile(ctx context.Context, playerID int64, path string) (We
 	err := s.db.QueryRowContext(ctx, `
 		SELECT player_id, path, sha256, md5, size, updated_at
 		FROM webdav_files
-		WHERE player_id = ? AND path = ?`, playerID, path).Scan(
+		WHERE player_id = ? AND lower(path) = lower(?)
+		ORDER BY path = ? DESC
+		LIMIT 1`, playerID, path, path).Scan(
 		&f.PlayerID, &f.Path, &f.SHA256, &f.MD5, &f.Size, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WebDAVFile{}, ErrNotFound
@@ -292,67 +321,135 @@ func (s *Store) RetroArchHead(ctx context.Context, playerID int64, gameID string
 
 // PutRetroArchSave merges a single uploaded save file into the player's
 // RetroArch line for gameID, preserving companion files (such as .rtc next to
-// .srm). If the resulting manifest differs from the current head, it commits a
-// new snapshot attributed to profileID and advances the line's head and the
-// profile's sync base.
-func (s *Store) PutRetroArchSave(ctx context.Context, profileID int64, gameID, title string, entry manifest.Entry) (Snapshot, bool, error) {
+// .srm), and runs the sync rule on the result as a device's commit would.
+// RetroArch says nothing about which version it edited, so the profile's
+// base stands in for it: the last version it uploaded or read
+// (AckRetroArchRead). Built on the head, the save becomes the new head;
+// built on an older version, it opens a conflict and the head stays.
+// changed is false when nothing was stored.
+func (s *Store) PutRetroArchSave(ctx context.Context, profileID int64, gameID, title string, entry manifest.Entry) (snap Snapshot, changed bool, err error) {
 	if err := ValidateGameID(gameID); err != nil {
 		return Snapshot{}, false, err
 	}
-	var out Snapshot
-	changed := false
-	err := s.tx(ctx, func(tx *sql.Tx) error {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
 		st, err := s.loadState(ctx, tx, profileID, gameID, title)
 		if err != nil {
 			return err
 		}
-		var entries []manifest.Entry
 		if st.head != nil {
 			head, err := s.snapshot(ctx, tx, st.head.ID, true)
 			if err != nil {
 				return err
 			}
-			for _, e := range head.Manifest.Entries() {
-				if strings.EqualFold(e.Path, entry.Path) {
-					continue
-				}
-				entries = append(entries, e)
+			// The file is the head's already, or the device's version
+			// has the head's content (a conflict was settled its way):
+			// either way the device holds the head.
+			same, err := withFile(head.Manifest, entry)
+			if err != nil {
+				return err
 			}
-			st.head = &head
+			if same.Hash() == head.ContentHash || (st.base != nil && st.base.ContentHash == head.ContentHash) {
+				if err := s.settle(ctx, tx, profileID, st); err != nil {
+					return err
+				}
+				st.base, st.conflictID = st.head, 0
+				if same.Hash() == head.ContentHash {
+					snap = head
+					return nil
+				}
+			}
 		}
-		entries = append(entries, entry)
-		next, err := manifest.New(entries)
+
+		// The file goes onto the version the device last had, so the
+		// companion files it holds come along.
+		var onto manifest.Manifest
+		if st.base != nil {
+			base, err := s.snapshot(ctx, tx, st.base.ID, true)
+			if err != nil {
+				return err
+			}
+			onto = base.Manifest
+		}
+		next, err := withFile(onto, entry)
 		if err != nil {
 			return err
 		}
-		if st.head != nil && st.head.ContentHash == next.Hash() {
-			out = *st.head
-			return s.setBase(ctx, tx, profileID, st.lineID, st.head.ID)
+		req := SyncRequest{ProfileID: profileID, GameID: gameID, GameTitle: title, Local: next}
+		switch syncrule.Decide(st.input(next.Hash())) {
+		case syncrule.None:
+			snap = *st.head
+			return s.settle(ctx, tx, profileID, st)
+
+		case syncrule.Push:
+			var parent *int64
+			if st.head != nil {
+				parent = &st.head.ID
+			}
+			snap, err = s.insertSnapshot(ctx, tx, st.lineID, req, OriginSync, parent, nil)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE lines SET head_id = ? WHERE id = ?", snap.ID, st.lineID); err != nil {
+				return err
+			}
+			changed = true
+			return s.setBase(ctx, tx, profileID, st.lineID, snap.ID)
+
+		case syncrule.Conflict:
+			var parent *int64
+			if st.base != nil {
+				parent = &st.base.ID
+			}
+			snap, err = s.insertSnapshot(ctx, tx, st.lineID, req, OriginSync, parent, nil)
+			if err != nil {
+				return err
+			}
+			changed = true
+			return s.branch(ctx, tx, profileID, st, snap.ID)
+
+		default: // Pull, Wait: the device sent back the version it had.
+			snap = *st.base
+			return nil
 		}
-		var parent *int64
-		if st.head != nil {
-			parent = &st.head.ID
-		}
-		snap, err := s.insertSnapshot(ctx, tx, st.lineID, SyncRequest{
-			ProfileID: profileID,
-			GameID:    gameID,
-			GameTitle: title,
-			Local:     next,
-		}, OriginSync, parent, nil)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE lines SET head_id = ? WHERE id = ?", snap.ID, st.lineID); err != nil {
-			return err
-		}
-		if err := s.setBase(ctx, tx, profileID, st.lineID, snap.ID); err != nil {
-			return err
-		}
-		out = snap
-		changed = true
-		return nil
 	})
-	return out, changed, err
+	return snap, changed, err
+}
+
+// withFile returns m with entry added, replacing a file of the same path in
+// any case.
+func withFile(m manifest.Manifest, entry manifest.Entry) (manifest.Manifest, error) {
+	var entries []manifest.Entry
+	for _, e := range m.Entries() {
+		if !strings.EqualFold(e.Path, entry.Path) {
+			entries = append(entries, e)
+		}
+	}
+	return manifest.New(append(entries, entry))
+}
+
+// AckRetroArchRead records that the profile read snapshotID of its
+// RetroArch line for gameID, as a device's ack after a pull does, so its
+// next upload counts as built on it.
+func (s *Store) AckRetroArchRead(ctx context.Context, profileID int64, gameID string, snapshotID int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		st, err := s.loadState(ctx, tx, profileID, gameID, "")
+		if err != nil {
+			return err
+		}
+		if st.head != nil && st.head.ID == snapshotID {
+			return s.settle(ctx, tx, profileID, st)
+		}
+		var one int
+		err = tx.QueryRowContext(ctx,
+			"SELECT 1 FROM snapshots WHERE id = ? AND line_id = ?", snapshotID, st.lineID).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return s.setBase(ctx, tx, profileID, st.lineID, snapshotID)
+	})
 }
 
 // DeleteRetroArchSaveFile removes one companion file from a RetroArch line if

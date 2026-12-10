@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -69,6 +70,9 @@ func (d *Dolphin) Saves() ([]LocalSave, error) {
 
 func (d *Dolphin) gcSaves() ([]LocalSave, error) {
 	root := d.gcDir()
+	if err := savefs.RecoverFiles(root); err != nil {
+		return nil, err
+	}
 	byGame := map[string][]string{}
 	err := filepath.WalkDir(root, func(path string, de fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) && path == root {
@@ -115,7 +119,7 @@ func (d *Dolphin) gcSaves() ([]LocalSave, error) {
 		out = append(out, LocalSave{
 			Game:    k,
 			Profile: dolphinDefaultProfile,
-			Save:    &savefs.Files{Root: root, Paths: paths},
+			Save:    gcFiles(root, strings.TrimPrefix(k, "gc:"), paths),
 		})
 	}
 	return out, nil
@@ -160,7 +164,7 @@ func (d *Dolphin) SaveFor(game, profile string) (syncer.Save, bool, error) {
 		if !isGCGameID(gid) {
 			return nil, false, nil
 		}
-		return &savefs.Files{Root: d.gcDir()}, true, nil
+		return gcFiles(d.gcDir(), gid, nil), true, nil
 	}
 	if wid, ok := strings.CutPrefix(game, "wii:"); ok {
 		high, low, ok := strings.Cut(wid, "-")
@@ -173,6 +177,34 @@ func (d *Dolphin) SaveFor(game, profile string) (syncer.Save, bool, error) {
 		}}, true, nil
 	}
 	return nil, false, nil
+}
+
+// gcFiles is one GameCube game's .gci files on the shared memory card
+// folders. A pull may only write .gci files whose header names this game,
+// and only over a file that already belongs to it, so a manifest with a
+// spoofed file name can't overwrite another game's save.
+func gcFiles(root, gid string, paths []string) *savefs.Files {
+	return &savefs.Files{
+		Root:  root,
+		Paths: paths,
+		Allow: func(mp string) error {
+			if !strings.EqualFold(filepath.Ext(mp), ".gci") {
+				return fmt.Errorf("dolphin: %s is not a .gci file", mp)
+			}
+			return nil
+		},
+		Verify: func(staged, dst string) error {
+			if id, _ := readGCIGameID(staged); id != gid {
+				return fmt.Errorf("dolphin: %s is not a save of gc:%s", filepath.Base(dst), gid)
+			}
+			if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
+				if id, _ := readGCIGameID(dst); id != gid {
+					return fmt.Errorf("dolphin: %s belongs to another game", dst)
+				}
+			}
+			return nil
+		},
+	}
 }
 
 // readGCIGameID reads the 6-byte GameCube GameID (4-byte game code + 2-byte

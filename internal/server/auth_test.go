@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bulgadev/crossaver/internal/blobstore"
 	"github.com/bulgadev/crossaver/internal/protocol"
@@ -467,20 +470,12 @@ func TestSignupWithEmailVerification(t *testing.T) {
 	s := newSite(t, true)
 	s.setUpWithPassword("owner@example.com", "owner-password")
 
+	// The first step only asks for the address; the account does not exist
+	// until it's confirmed.
 	b := s.browser()
-	// Too short password rejected before sending mail.
-	resp, body := s.post(b, "/signup", url.Values{"email": {"new@example.com"}, "password": {"short"}})
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "at least 8 characters") {
-		t.Fatalf("short signup password: %d", resp.StatusCode)
-	}
-	if len(s.mail.sent["new@example.com"]) != 0 {
-		t.Fatal("email sent for invalid signup password")
-	}
-
-	// Valid signup sends confirmation email; account does not exist until confirmed.
-	resp, body = s.post(b, "/signup", url.Values{"email": {"New@Example.com"}, "password": {"secret-pass"}, "next": {"/devices"}})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Check your email") {
-		t.Fatalf("signup submit: %d", resp.StatusCode)
+	resp, body := s.post(b, "/signup", url.Values{"email": {"New@Example.com"}, "next": {"/devices"}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Check your email") || !strings.Contains(body, `name="password"`) {
+		t.Fatalf("signup submit: %d\n%s", resp.StatusCode, body)
 	}
 	if _, err := s.store.AccountByEmail(context.Background(), "new@example.com"); err == nil {
 		t.Fatal("account created before email confirmation")
@@ -497,12 +492,18 @@ func TestSignupWithEmailVerification(t *testing.T) {
 		t.Fatalf("signup token accepted by login/verify: %d", resp.StatusCode)
 	}
 
-	// Confirm via 6-digit code in the asking browser.
+	// Confirm via 6-digit code in the asking browser. A too-short password
+	// doesn't use the code up.
 	codeMatch := codeInEmail.FindStringSubmatch(mailBody)
 	if codeMatch == nil {
 		t.Fatalf("no confirmation code in:\n%s", mailBody)
 	}
-	resp, _ = s.post(b, "/signup/code", url.Values{"code": {codeMatch[1] + codeMatch[2]}, "next": {"/devices"}})
+	code := codeMatch[1] + codeMatch[2]
+	resp, body = s.post(b, "/signup/code", url.Values{"code": {code}, "password": {"short"}, "next": {"/devices"}})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "at least 8 characters") {
+		t.Fatalf("short signup password: %d", resp.StatusCode)
+	}
+	resp, _ = s.post(b, "/signup/code", url.Values{"code": {code}, "password": {"secret-pass"}, "next": {"/devices"}})
 	wantRedirect(t, resp, "/devices")
 
 	// Signing out and signing back in with the chosen password works.
@@ -511,24 +512,63 @@ func TestSignupWithEmailVerification(t *testing.T) {
 	wantRedirect(t, resp, "/")
 }
 
+// Signing up with someone else's address can't choose their password: the
+// first step takes no password, and the address's owner picks it when they
+// confirm.
+func TestSignupCannotPresetAPassword(t *testing.T) {
+	s := newSite(t, true)
+	s.setUp("owner@example.com")
+
+	if _, body := s.get(s.browser(), "/signup"); strings.Contains(body, `type="password"`) {
+		t.Fatal("the sign-up form asks for a password before the address is confirmed")
+	}
+	attacker := s.browser()
+	resp, _ := s.post(attacker, "/signup", url.Values{"email": {"victim@example.com"}, "password": {"attacker-password"}})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("signup: %d", resp.StatusCode)
+	}
+
+	link := linkInEmail.FindStringSubmatch(s.mail.last(t, "victim@example.com"))
+	victim := s.browser()
+	if _, body := s.get(victim, "/signup/verify?t="+link[1]); !strings.Contains(body, `name="password"`) {
+		t.Fatal("the confirmation page doesn't ask for a password")
+	}
+	resp, _ = s.post(victim, "/signup/verify", url.Values{"t": {link[1]}, "password": {"short"}})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("short password: %d", resp.StatusCode)
+	}
+	resp, _ = s.post(victim, "/signup/verify", url.Values{"t": {link[1]}, "password": {"victim-password"}})
+	wantRedirect(t, resp, "/")
+
+	resp, _ = s.post(s.browser(), "/login", url.Values{"email": {"victim@example.com"}, "password": {"attacker-password"}})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("attacker's password worked: %d", resp.StatusCode)
+	}
+	resp, _ = s.post(s.browser(), "/login", url.Values{"email": {"victim@example.com"}, "password": {"victim-password"}})
+	wantRedirect(t, resp, "/")
+}
+
 func TestSignupDoesNotOverwriteExistingPassword(t *testing.T) {
 	s := newSite(t, true)
 	s.setUpWithPassword("owner@example.com", "original-password")
 
 	attacker := s.browser()
-	resp, body := s.post(attacker, "/signup", url.Values{"email": {"owner@example.com"}, "password": {"attacker-password"}})
+	resp, body := s.post(attacker, "/signup", url.Values{"email": {"owner@example.com"}})
 	// Same page as for a new address (no enumeration).
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Check your email") {
 		t.Fatalf("existing account signup: %d", resp.StatusCode)
 	}
+	// The owner is told to sign in instead; there's nothing to confirm.
 	mailBody := s.mail.last(t, "owner@example.com")
-	linkMatch := linkInEmail.FindStringSubmatch(mailBody)
-	if linkMatch == nil {
-		t.Fatalf("no link in:\n%s", mailBody)
+	if codeInEmail.MatchString(mailBody) || linkInEmail.MatchString(mailBody) || !strings.Contains(mailBody, s.url+"/login/reset") {
+		t.Fatalf("existing account email:\n%s", mailBody)
 	}
-	// Even if the owner clicks the link, their password stays unchanged.
-	resp, _ = s.post(s.browser(), "/signup/verify", url.Values{"t": {linkMatch[1]}})
-	wantRedirect(t, resp, "/")
+	for _, code := range []string{"000000", "123456"} {
+		resp, _ = s.post(attacker, "/signup/code", url.Values{"code": {code}, "password": {"attacker-password"}})
+		if resp.StatusCode == http.StatusSeeOther {
+			t.Fatal("a guessed code signed in")
+		}
+	}
 
 	resp, _ = s.post(s.browser(), "/login", url.Values{"email": {"owner@example.com"}, "password": {"attacker-password"}})
 	if resp.StatusCode != http.StatusUnauthorized {
@@ -603,4 +643,214 @@ func TestSettingsChangePassword(t *testing.T) {
 	}
 	resp, _ = s.get(other, "/devices")
 	wantRedirect(t, resp, "/login")
+}
+
+// A flood of made-up keys can't stop the limiter counting a real one.
+func TestRateLimiterEvictsTheQuietestKey(t *testing.T) {
+	l := newRateLimiter(3, time.Minute, 100)
+	for i := range 100 {
+		l.add(fmt.Sprint("made-up-", i))
+	}
+	for range 3 {
+		l.add("victim")
+	}
+	if !l.blocked("victim") {
+		t.Fatal("the victim's failures went uncounted once the limiter was full")
+	}
+	if len(l.hits) > 100 {
+		t.Fatalf("tracking %d keys, cap is 100", len(l.hits))
+	}
+	if _, ok := l.hits["made-up-0"]; ok {
+		t.Fatal("the quietest key wasn't the one evicted")
+	}
+	for i := range 200 {
+		l.add(fmt.Sprint("more-", i))
+		l.add("victim") // the victim keeps trying, so it stays recent
+	}
+	if !l.blocked("victim") {
+		t.Fatal("the victim was evicted while active")
+	}
+
+	if !l.allow("x") || !l.allow("x") || !l.allow("x") || l.allow("x") {
+		t.Fatal("allow should let three through, then refuse")
+	}
+	l.reset("x")
+	if l.blocked("x") {
+		t.Fatal("reset didn't forget")
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	for _, c := range []struct {
+		remote  string
+		headers map[string]string
+		trust   bool
+		want    string
+	}{
+		{"203.0.113.5:1234", nil, false, "203.0.113.5"},
+		{"203.0.113.5:1234", map[string]string{"X-Forwarded-For": "198.51.100.1"}, false, "203.0.113.5"},
+		{"[2001:db8::1]:443", nil, false, "2001:db8::1"},
+		{"10.0.0.1:1", map[string]string{"CF-Connecting-IP": "198.51.100.1", "X-Real-IP": "198.51.100.2"}, true, "198.51.100.1"},
+		{"10.0.0.1:1", map[string]string{"X-Real-IP": "198.51.100.2", "X-Forwarded-For": "198.51.100.3"}, true, "198.51.100.2"},
+		{"10.0.0.1:1", map[string]string{"X-Forwarded-For": " 198.51.100.3 , 10.0.0.2"}, true, "198.51.100.3"},
+		{"10.0.0.1:1", map[string]string{"X-Forwarded-For": "not-an-ip"}, true, "10.0.0.1"},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = c.remote
+		for k, v := range c.headers {
+			r.Header.Set(k, v)
+		}
+		if got := clientIP(r, c.trust); got != c.want {
+			t.Errorf("%s %v trust=%v: got %q, want %q", c.remote, c.headers, c.trust, got, c.want)
+		}
+	}
+	// One IPv6 /64 counts as one client.
+	a, b := httptest.NewRequest("GET", "/", nil), httptest.NewRequest("GET", "/", nil)
+	a.RemoteAddr, b.RemoteAddr = "[2001:db8:1:2::1]:1", "[2001:db8:1:2:ffff::9]:1"
+	if rateKey(a, false) != rateKey(b, false) {
+		t.Fatalf("%s and %s count separately", rateKey(a, false), rateKey(b, false))
+	}
+}
+
+// Guessing across many addresses from one IP runs into the per-IP limit.
+func TestPasswordSignInRateLimitPerIP(t *testing.T) {
+	s := newSite(t, false)
+	s.setUpWithPassword("me@example.com", "hunter2222")
+	b := s.browser()
+	for i := range maxPasswordFailuresIP {
+		resp, _ := s.post(b, "/login", url.Values{"email": {fmt.Sprintf("guess%d@example.com", i)}, "password": {"wrongpass"}})
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 before limit, got %d", resp.StatusCode)
+		}
+	}
+	resp, body := s.post(b, "/login", url.Values{"email": {"me@example.com"}, "password": {"hunter2222"}})
+	if resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(body, "Too many failed attempts") {
+		t.Fatalf("over the per-IP limit: %d", resp.StatusCode)
+	}
+}
+
+func TestEmailLimits(t *testing.T) {
+	s := startSite(t, func(c *Config) { c.Registration, c.TrustProxy = true, true })
+	s.setUp("me@example.com")
+	send := func(ip, path string, i int) (int, string) {
+		form := url.Values{"email": {fmt.Sprintf("someone%d@example.com", i)}}
+		req, _ := http.NewRequest("POST", s.url+path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", s.url)
+		req.Header.Set("X-Real-IP", ip)
+		resp, err := s.browser().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	paths := []string{"/login/email", "/login/reset", "/signup"}
+	for i := range mailsPerIP {
+		if code, _ := send("198.51.100.1", paths[i%len(paths)], i); code != http.StatusOK {
+			t.Fatalf("email %d: %d", i, code)
+		}
+	}
+	for _, path := range paths {
+		if code, body := send("198.51.100.1", path, 0); code != http.StatusTooManyRequests || !strings.Contains(body, "from your network") {
+			t.Fatalf("%s over the per-IP limit: %d", path, code)
+		}
+	}
+	// Refused requests don't count, so the server has sent mailsPerIP.
+	for i := mailsPerIP; i < mailsPerHour; i++ {
+		if code, _ := send(fmt.Sprintf("203.0.113.%d", i), "/login/email", i); code != http.StatusOK {
+			t.Fatalf("email %d: %d", i, code)
+		}
+	}
+	if code, body := send("192.0.2.1", "/login/email", 0); code != http.StatusTooManyRequests || !strings.Contains(body, "too many emails this hour") {
+		t.Fatalf("over the server's limit: %d", code)
+	}
+}
+
+// signUp makes an account through the sign-up form and returns its
+// signed-in browser.
+func (s *site) signUp(email, password string) *http.Client {
+	s.t.Helper()
+	b := s.browser()
+	s.post(b, "/signup", url.Values{"email": {email}})
+	m := codeInEmail.FindStringSubmatch(s.mail.last(s.t, email))
+	resp, _ := s.post(b, "/signup/code", url.Values{"code": {m[1] + m[2]}, "password": {password}})
+	wantRedirect(s.t, resp, "/")
+	return b
+}
+
+func TestDeleteAccount(t *testing.T) {
+	s := newSite(t, true)
+	owner := s.setUp("owner@example.com")
+	if _, body := s.get(owner, "/settings"); strings.Contains(body, "/settings/delete") {
+		t.Fatal("the owner is offered to delete their account")
+	}
+	resp, _ := s.post(owner, "/settings/delete", nil)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("deleting the owner: %d", resp.StatusCode)
+	}
+
+	b := s.signUp("leo@example.com", "leo-password")
+	token := s.pairOver(b, "Leo PC")
+	if _, body := s.get(b, "/settings"); !strings.Contains(body, "/settings/delete") {
+		t.Fatal("no way to delete the account in settings")
+	}
+	resp, _ = s.post(b, "/settings/delete", url.Values{"current": {"wrong-password"}})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong password: %d", resp.StatusCode)
+	}
+	resp, _ = s.post(b, "/settings/delete", url.Values{"current": {"leo-password"}})
+	wantRedirect(t, resp, "/login")
+
+	if _, err := s.store.AccountByEmail(context.Background(), "leo@example.com"); err == nil {
+		t.Fatal("the account is still there")
+	}
+	resp, _ = s.get(b, "/settings")
+	wantRedirect(t, resp, "/login")
+	if got := blobRequest(t, "HEAD", s.srv.URL+"/api/v1/blobs/"+strings.Repeat("0", 64), token, nil); got != http.StatusUnauthorized {
+		t.Fatalf("the deleted account's device still works: %d", got)
+	}
+}
+
+func TestChangingPasswordCanUnlinkDevices(t *testing.T) {
+	s := newSite(t, false)
+	owner := s.setUpWithPassword("me@example.com", "first-password")
+	token := s.pairOver(owner, "My PC")
+	blob := s.srv.URL + "/api/v1/blobs/" + strings.Repeat("0", 64)
+
+	// Unchecked, the device stays linked.
+	resp, _ := s.post(owner, "/settings/password", url.Values{"current": {"first-password"}, "password": {"second-password"}})
+	wantRedirect(t, resp, "/settings?did=password")
+	if got := blobRequest(t, "HEAD", blob, token, nil); got != http.StatusNotFound {
+		t.Fatalf("device after a plain password change: %d", got)
+	}
+	resp, _ = s.post(owner, "/settings/password", url.Values{"current": {"second-password"}, "password": {"third-password"}, "revoke": {"1"}})
+	wantRedirect(t, resp, "/settings?did=password")
+	if got := blobRequest(t, "HEAD", blob, token, nil); got != http.StatusUnauthorized {
+		t.Fatalf("device after unlinking: %d", got)
+	}
+}
+
+func TestDownloadName(t *testing.T) {
+	w := httptest.NewRecorder()
+	l := store.Line{GameID: "switch:0100F2C0115B6000", PlayerName: `Zoë "a/b\c"`}
+	if err := writeDownload(w, httptest.NewRequest("GET", "/", nil), nil, nil, l, store.Snapshot{ID: 3}, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, params, err := mime.ParseMediaType(w.Header().Get("Content-Disposition"))
+	if want := `switch-0100F2C0115B6000-Zoë "a-b-c"-3.zip`; err != nil || params["filename"] != want {
+		t.Fatalf("Content-Disposition %q: filename %q, %v", w.Header().Get("Content-Disposition"), params["filename"], err)
+	}
+}
+
+func TestPlayerNames(t *testing.T) {
+	s := newSite(t, false)
+	owner := s.setUp("me@example.com")
+	resp, body := s.post(owner, "/players", url.Values{"name": {"bell\a"}})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "up to 64 characters") {
+		t.Fatalf("control character in a player name: %d", resp.StatusCode)
+	}
+	resp, _ = s.post(owner, "/players", url.Values{"name": {"Kid"}})
+	wantRedirect(t, resp, "/devices")
 }

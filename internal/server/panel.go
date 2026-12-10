@@ -30,13 +30,25 @@ var staticFiles embed.FS
 
 type panel struct {
 	Config
-	keys     *passkeys        // nil when passkeys can't work at BaseURL
-	pwLimit  *passwordLimiter // slows repeated wrong passwords per address
-	releases *releases        // nil without the homepage
+	keys     *passkeys // nil when passkeys can't work at BaseURL
+	releases *releases // nil without the homepage
+
+	pwPerEmail    *rateLimiter // wrong passwords per address
+	pwPerIP       *rateLimiter // wrong passwords per client IP
+	mailPerIP     *rateLimiter // emails asked for per client IP
+	mailTotal     *rateLimiter // emails asked for in all, under one key
+	passkeyStarts *rateLimiter // passkey sign-ins started per client IP
 }
 
 func registerPanel(mux *http.ServeMux, cfg Config) {
-	p := &panel{Config: cfg, pwLimit: newPasswordLimiter()}
+	p := &panel{
+		Config:        cfg,
+		pwPerEmail:    newRateLimiter(maxPasswordFailures, passwordLockWindow, maxTrackedKeys),
+		pwPerIP:       newRateLimiter(maxPasswordFailuresIP, passwordLockWindow, maxTrackedKeys),
+		mailPerIP:     newRateLimiter(mailsPerIP, time.Hour, maxTrackedKeys),
+		mailTotal:     newRateLimiter(mailsPerHour, time.Hour, 1),
+		passkeyStarts: newRateLimiter(passkeyStartsPerIP, time.Minute, maxTrackedKeys),
+	}
 	keys, err := newPasskeys(cfg.BaseURL)
 	if err != nil {
 		cfg.Log.Error("passkeys are off", "error", err)
@@ -75,6 +87,8 @@ func registerPanel(mux *http.ServeMux, cfg Config) {
 	mux.Handle("GET /settings", p.signedIn(p.settings))
 	mux.Handle("GET /settings/password", p.signedIn(p.passwordForm))
 	mux.Handle("POST /settings/password", p.signedIn(p.updatePassword))
+	mux.Handle("GET /settings/delete", p.signedIn(p.deleteAccountForm))
+	mux.Handle("POST /settings/delete", p.signedIn(p.deleteAccount))
 	mux.Handle("GET /settings/tokens/new", p.signedIn(p.newTokenForm))
 	mux.Handle("POST /settings/tokens", p.signedIn(p.createToken))
 	mux.Handle("POST /settings/tokens/{id}/delete", p.signedIn(p.deleteToken))
@@ -460,7 +474,8 @@ func writeDownload(w http.ResponseWriter, r *http.Request, blobs *blobstore.Stor
 		name += suffix
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".zip"))
+	name = strings.NewReplacer("/", "-", "\\", "-").Replace(name)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name + ".zip"}))
 
 	zw := zip.NewWriter(w)
 	for _, e := range snap.Manifest.Entries() {
@@ -652,7 +667,13 @@ func (p *panel) bind(w http.ResponseWriter, r *http.Request, a store.Account) {
 }
 
 func (p *panel) addPlayer(w http.ResponseWriter, r *http.Request, a store.Account) {
-	if _, err := p.Store.CreatePlayer(r.Context(), a.ID, r.FormValue("name")); err != nil {
+	_, err := p.Store.CreatePlayer(r.Context(), a.ID, r.FormValue("name"))
+	if errors.Is(err, store.ErrBadName) {
+		w.WriteHeader(http.StatusBadRequest)
+		p.render(w, r, messagePage("Could not add player", "Use a name of up to 64 characters."))
+		return
+	}
+	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		p.render(w, r, messagePage("Could not add player", err.Error()))
 		return

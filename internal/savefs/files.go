@@ -19,11 +19,28 @@ import (
 // Each entry in Paths is a manifest path ("account/<relpath>"). Replace stages
 // every incoming file to "<file>.crossaver-new", syncs it, then renames it
 // into place so a failure never leaves a half-written save.
+//
+// Replace writes each file under exactly the name the manifest spells, so
+// what it acks is what the next scan reads and no device pushes a rename
+// back. On a case-sensitive filesystem it refuses to create a file next to
+// one whose name differs only in case: renaming the local file would hide
+// it from an emulator that looks for its own spelling, and keeping both
+// would make a save that Windows and macOS can't hold.
 type Files struct {
 	Root  string
 	Paths []string
 	Cache *HashCache
+
+	// Allow, if set, vets every manifest path before Replace touches disk,
+	// so a pull can't write into another game's files in the shared folder.
+	Allow func(manifestPath string) error
+	// Verify, if set, vets each downloaded file before it moves in: staged
+	// is the new content, dst the file it would replace (maybe missing).
+	Verify func(staged, dst string) error
 }
+
+// rename is os.Rename; tests swap it to fail part way through a commit.
+var rename = os.Rename
 
 // Manifest hashes every existing file listed in Paths.
 func (f *Files) Manifest() (manifest.Manifest, error) {
@@ -61,62 +78,79 @@ func (f *Files) Open(manifestPath string) (io.ReadCloser, error) {
 	return os.Open(full)
 }
 
+type stagedFile struct {
+	mp, dst, tmp string
+	backup       bool // dst existed and sits at dst+oldSuffix until commit ends
+}
+
 // Replace writes every file in m under Root atomically via staged temp files,
 // removes any previously tracked file that is no longer in m, and updates
-// f.Paths to match m.
+// f.Paths to match m. If anything fails, the files on disk are as before.
 func (f *Files) Replace(m manifest.Manifest, fetch Fetcher) error {
-	type staged struct {
-		mp  string
-		dst string
-		tmp string
-	}
 	entries := m.Entries()
-	plan := make([]staged, 0, len(entries))
-	want := make(map[string]bool, len(entries))
-
-	cleanup := func() {
-		for _, s := range plan {
-			_ = os.Remove(s.tmp)
-		}
+	if err := caseCollision(entries); err != nil {
+		return err
 	}
+	plan := make([]stagedFile, len(entries))
+	for i, e := range entries {
+		dst, err := f.resolve(e.Path)
+		if err != nil {
+			return err
+		}
+		if f.Allow != nil {
+			if err := f.Allow(e.Path); err != nil {
+				return err
+			}
+		}
+		if err := caseClash(f.Root, dst); err != nil {
+			return err
+		}
+		plan[i] = stagedFile{mp: e.Path, dst: dst, tmp: dst + newSuffix}
+	}
+	defer func() {
+		for _, s := range plan {
+			os.Remove(s.tmp) // already moved in on success
+		}
+	}()
 
 	// Stage every file first; if any download or write fails, existing saves
 	// stay untouched.
-	for _, e := range entries {
-		dst, err := f.resolve(e.Path)
-		if err != nil {
-			cleanup()
+	for i, e := range entries {
+		s := plan[i]
+		if err := os.MkdirAll(filepath.Dir(s.dst), 0o755); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			cleanup()
+		if err := writeStagedFile(s.tmp, e.SHA256, fetch); err != nil {
 			return err
 		}
-		tmp := dst + newSuffix
-		plan = append(plan, staged{mp: e.Path, dst: dst, tmp: tmp})
-		want[e.Path] = true
-
-		if err := writeStagedFile(tmp, e.SHA256, fetch); err != nil {
-			cleanup()
-			return err
+		if f.Verify != nil {
+			if err := f.Verify(s.tmp, s.dst); err != nil {
+				return err
+			}
 		}
 	}
 
-	// Commit staged files into place.
+	if err := commit(plan); err != nil {
+		return err
+	}
+
+	// Remove companion files that used to belong to this save but were
+	// dropped. On a case-insensitive filesystem an old spelling can name a
+	// file just written, so skip anything that is one of them.
+	want := make(map[string]bool, len(plan))
 	for _, s := range plan {
-		if err := os.Rename(s.tmp, s.dst); err != nil {
-			cleanup()
-			return err
-		}
+		want[s.mp] = true
 	}
-
-	// Remove companion files that used to belong to this save but were dropped.
 	for _, old := range f.Paths {
-		if want[old] {
+		full, err := f.resolve(old)
+		if want[old] || err != nil || sameAsAny(full, plan) {
 			continue
 		}
-		if full, err := f.resolve(old); err == nil {
-			_ = os.Remove(full)
+		os.Remove(full)
+	}
+	for _, s := range plan {
+		if s.backup {
+			os.Remove(s.dst + oldSuffix)
 		}
 	}
 
@@ -129,6 +163,118 @@ func (f *Files) Replace(m manifest.Manifest, fetch Fetcher) error {
 	return nil
 }
 
+// commit moves every staged file into place, first moving any file it
+// replaces to <dst>.crossaver-old. If a rename fails, it undoes the ones
+// before it, so the save is either all old or all new. The caller drops
+// the backups once it's done.
+func commit(plan []stagedFile) error {
+	for i := range plan {
+		s := &plan[i]
+		old := s.dst + oldSuffix
+		err := rename(s.dst, old)
+		s.backup = err == nil
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			undo(plan[:i])
+			return err
+		}
+		if err := rename(s.tmp, s.dst); err != nil {
+			undo(plan[:i+1])
+			return err
+		}
+	}
+	return nil
+}
+
+func undo(done []stagedFile) {
+	for i := len(done) - 1; i >= 0; i-- {
+		s := done[i]
+		if s.backup {
+			rename(s.dst+oldSuffix, s.dst)
+		} else {
+			os.Remove(s.dst)
+		}
+	}
+}
+
+// RecoverFiles repairs what a Replace interrupted mid-commit left under a
+// shared root: a <file>.crossaver-old whose file is missing goes back,
+// any other is dropped (the new file made it in), and staging leftovers
+// are deleted. Layouts call it before scanning the folder. A crash can
+// thus leave some files new and some old; the next sync sees a save that
+// matches neither side and opens a conflict, and the server holds both.
+func RecoverFiles(root string) error {
+	return filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && p == root {
+			return fs.SkipAll
+		}
+		if err != nil || !de.Type().IsRegular() {
+			return err
+		}
+		switch {
+		case strings.HasSuffix(p, newSuffix):
+			return os.Remove(p)
+		case strings.HasSuffix(p, oldSuffix):
+			orig := strings.TrimSuffix(p, oldSuffix)
+			if _, err := os.Lstat(orig); errors.Is(err, fs.ErrNotExist) {
+				return os.Rename(p, orig)
+			}
+			return os.Remove(p)
+		}
+		return nil
+	})
+}
+
+// caseClash fails if a folder on the way to dst already holds a name that
+// differs from dst's only in case and is a different file. That only
+// happens on a case-sensitive filesystem; on others it's dst itself.
+func caseClash(root, dst string) error {
+	rel, err := filepath.Rel(root, dst)
+	if err != nil {
+		return err
+	}
+	dir := root
+	for _, seg := range strings.Split(rel, string(filepath.Separator)) {
+		names, err := os.ReadDir(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		next := filepath.Join(dir, seg)
+		for _, de := range names {
+			n := de.Name()
+			if n == seg || !strings.EqualFold(n, seg) {
+				continue
+			}
+			a, err1 := os.Stat(filepath.Join(dir, n))
+			b, err2 := os.Stat(next)
+			if err1 == nil && err2 == nil && os.SameFile(a, b) {
+				continue
+			}
+			return fmt.Errorf("savefs: the server has %s but this computer has %s; rename one so they match", next, filepath.Join(dir, n))
+		}
+		dir = next
+	}
+	return nil
+}
+
+func sameAsAny(p string, plan []stagedFile) bool {
+	a, err := os.Stat(p)
+	if err != nil {
+		return false
+	}
+	for _, s := range plan {
+		if s.dst == p {
+			return true
+		}
+		if b, err := os.Stat(s.dst); err == nil && os.SameFile(a, b) {
+			return true
+		}
+	}
+	return false
+}
+
 func (f *Files) resolve(manifestPath string) (string, error) {
 	if err := manifest.ValidatePath(manifestPath); err != nil {
 		return "", err
@@ -137,13 +283,7 @@ func (f *Files) resolve(manifestPath string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("savefs: unsupported area in %q", manifestPath)
 	}
-	full := filepath.Join(f.Root, filepath.FromSlash(rel))
-	rootClean := filepath.Clean(f.Root)
-	relCheck, err := filepath.Rel(rootClean, full)
-	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("savefs: path %q escapes root", manifestPath)
-	}
-	return full, nil
+	return join(f.Root, rel)
 }
 
 func writeStagedFile(dst, hash string, fetch Fetcher) error {

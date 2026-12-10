@@ -41,7 +41,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -98,7 +97,6 @@ fun MainScreen(
     onAddEmulator: (type: String, path: String) -> Unit,
     onToggleEmulator: (index: Int, enabled: Boolean) -> Unit,
     onRemoveEmulator: (index: Int) -> Unit,
-    onUpdateAutoSync: (enabled: Boolean, minutes: Long) -> Unit,
     onUnlinkDevice: () -> Unit,
     onDismissBanner: () -> Unit,
 ) {
@@ -196,7 +194,6 @@ fun MainScreen(
                     2 -> SettingsTab(
                         state = state,
                         onOpenUrl = onOpenUrl,
-                        onUpdateAutoSync = onUpdateAutoSync,
                         onUnlinkDevice = onUnlinkDevice,
                     )
                 }
@@ -900,7 +897,6 @@ private fun AddEmulatorDialog(
 private fun SettingsTab(
     state: MainUiState,
     onOpenUrl: (String) -> Unit,
-    onUpdateAutoSync: (Boolean, Long) -> Unit,
     onUnlinkDevice: () -> Unit,
 ) {
     var confirmUnlink by remember { mutableStateOf(false) }
@@ -929,40 +925,13 @@ private fun SettingsTab(
         }
 
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Periodic background sync",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "Runs via WorkManager when online. Make sure emulators are closed when background sync runs, or use the Quick Settings tile after playing.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = state.config.autoSyncEnabled,
-                        onCheckedChange = { onUpdateAutoSync(it, state.config.autoSyncMinutes) },
-                    )
-                }
-                if (state.config.autoSyncEnabled) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(15L, 30L, 60L).forEach { mins ->
-                            FilterChip(
-                                selected = state.config.autoSyncMinutes == mins,
-                                onClick = { onUpdateAutoSync(true, mins) },
-                                label = { Text("${mins}m") },
-                            )
-                        }
-                    }
-                }
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Syncing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Saves sync only when you ask, from the Sync tab or the Quick Settings tile after you close an emulator. That way crossaver never changes a save an open emulator is using.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

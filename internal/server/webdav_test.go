@@ -308,3 +308,29 @@ func TestPanelConnectRetroArch(t *testing.T) {
 		t.Fatalf("credentials page missing WebDAV URL or token:\n%s", body)
 	}
 }
+
+// Only a RetroArch device's token opens WebDAV, and trying another one
+// leaves no WebDAV profile behind on that device.
+func TestWebDAVRefusesOtherDevices(t *testing.T) {
+	ctx := context.Background()
+	srv, st, _, acc, _, _ := startWebDAVTest(t)
+	code, poll, _, err := st.StartPairing(ctx, "Desktop PC", "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ApprovePairing(ctx, acc.ID, code); err != nil {
+		t.Fatal(err)
+	}
+	dev, token, err := st.PollPairing(ctx, poll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := webdavReq(t, srv, "PROPFIND", "", token, "", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("PROPFIND with an agent's token: %d, want 403", resp.StatusCode)
+	}
+	if profiles, _ := st.Profiles(ctx, acc.ID, dev.ID); len(profiles) != 0 {
+		t.Fatalf("the agent got profiles: %+v", profiles)
+	}
+}

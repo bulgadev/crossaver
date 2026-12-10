@@ -41,6 +41,7 @@ type WebDAV struct {
 	Store *store.Store
 	Blobs *blobstore.Store
 	Log   *slog.Logger
+	Quota int64 // see Config.AccountQuota
 }
 
 // Register mounts the RetroArch WebDAV endpoint on mux.
@@ -74,7 +75,7 @@ func (d *WebDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 
 	case http.MethodGet, http.MethodHead:
-		d.handleGet(w, r, playerID, rel, isDir)
+		d.handleGet(w, r, prof, playerID, rel, isDir)
 
 	case http.MethodPut:
 		if rel == "" || isDir {
@@ -120,6 +121,10 @@ func (d *WebDAV) authenticate(w http.ResponseWriter, r *http.Request) (store.Dev
 	if err != nil {
 		d.Log.Error("webdav auth", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
+		return store.Device{}, store.Profile{}, false
+	}
+	if dev.Kind != "retroarch" {
+		http.Error(w, "device token is not for RetroArch WebDAV", http.StatusForbidden)
 		return store.Device{}, store.Profile{}, false
 	}
 	prof, err := d.Store.WebDAVProfile(r.Context(), dev.ID)
@@ -194,6 +199,10 @@ type webdavResource struct {
 	MD5     string
 	Size    int64
 	ModTime time.Time
+
+	// For a save: its game and the snapshot it's from.
+	Game     string
+	Snapshot int64
 }
 
 func (d *WebDAV) blobMD5(ctx context.Context, sha256Hash string) (string, error) {
@@ -312,11 +321,13 @@ func (d *WebDAV) lookupFile(ctx context.Context, playerID int64, rel string) (we
 							return webdavResource{}, false, err
 						}
 						return webdavResource{
-							Path:    rel,
-							SHA256:  e.SHA256,
-							MD5:     md5Hex,
-							Size:    e.Size,
-							ModTime: head.CreatedAt,
+							Path:     rel,
+							SHA256:   e.SHA256,
+							MD5:      md5Hex,
+							Size:     e.Size,
+							ModTime:  head.CreatedAt,
+							Game:     info.GameID,
+							Snapshot: head.ID,
 						}, true, nil
 					}
 				}
@@ -341,7 +352,7 @@ func (d *WebDAV) lookupFile(ctx context.Context, playerID int64, rel string) (we
 	}, true, nil
 }
 
-func (d *WebDAV) handleGet(w http.ResponseWriter, r *http.Request, playerID int64, rel string, isDir bool) {
+func (d *WebDAV) handleGet(w http.ResponseWriter, r *http.Request, prof store.Profile, playerID int64, rel string, isDir bool) {
 	ctx := r.Context()
 	if rel == "manifest.server" {
 		body, mod, ok, err := d.buildManifestJSON(ctx, playerID)
@@ -404,8 +415,16 @@ func (d *WebDAV) handleGet(w http.ResponseWriter, r *http.Request, playerID int6
 		w.Header().Set("Last-Modified", res.ModTime.UTC().Format(http.TimeFormat))
 	}
 	w.WriteHeader(http.StatusOK)
-	if r.Method == http.MethodGet {
-		_, _ = io.Copy(w, f)
+	if r.Method != http.MethodGet {
+		return
+	}
+	if _, err := io.Copy(w, f); err != nil || res.Snapshot == 0 {
+		return
+	}
+	// RetroArch now holds this version, so its next upload of the save
+	// is built on it rather than on what it had before.
+	if err := d.Store.AckRetroArchRead(ctx, prof.ID, res.Game, res.Snapshot); err != nil {
+		d.Log.Warn("webdav ack read", "path", rel, "error", err)
 	}
 }
 
@@ -421,22 +440,19 @@ func (d *WebDAV) handlePut(w http.ResponseWriter, r *http.Request, dev store.Dev
 	}
 
 	md5h := md5.New()
-	sha256Hash, size, err := d.Blobs.Add(io.TeeReader(r.Body, md5h), manifest.MaxFileSize)
-	if errors.Is(err, blobstore.ErrTooLarge) {
-		http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
-		return
+	var sha256Hash string
+	var size int64
+	err := storageFull(ctx, d.Store, dev.AccountID, d.Quota)
+	if err == nil {
+		sha256Hash, size, err = d.Blobs.Add(io.TeeReader(r.Body, md5h), manifest.MaxFileSize)
 	}
-	if err != nil {
-		d.Log.Error("webdav put blob", "path", rel, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	if err == nil {
+		err = d.Store.ClaimBlob(ctx, dev.AccountID, sha256Hash, size, d.Quota)
+	}
+	if !d.putOK(w, rel, err) {
 		return
 	}
 	md5Hex := hex.EncodeToString(md5h.Sum(nil))
-	if err := d.Store.ClaimBlob(ctx, dev.AccountID, sha256Hash); err != nil {
-		d.Log.Error("webdav claim blob", "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
 	if err := d.Store.SetBlobMD5(ctx, sha256Hash, md5Hex); err != nil {
 		d.Log.Warn("webdav cache md5", "error", err)
 	}
@@ -448,9 +464,7 @@ func (d *WebDAV) handlePut(w http.ResponseWriter, r *http.Request, dev store.Dev
 				Size:   size,
 				SHA256: sha256Hash,
 			})
-			if err != nil {
-				d.Log.Error("webdav put save", "path", rel, "error", err)
-				http.Error(w, "internal error", http.StatusInternalServerError)
+			if !d.putOK(w, rel, err) {
 				return
 			}
 			if changed {
@@ -464,14 +478,31 @@ func (d *WebDAV) handlePut(w http.ResponseWriter, r *http.Request, dev store.Dev
 		}
 	}
 
-	if err := d.Store.UpsertWebDAVFile(ctx, playerID, rel, sha256Hash, md5Hex, size); err != nil {
-		d.Log.Error("webdav put file", "path", rel, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	err = d.Store.UpsertWebDAVFile(ctx, playerID, rel, sha256Hash, md5Hex, size)
+	if !d.putOK(w, rel, err) {
 		return
 	}
 	w.Header().Set("ETag", `"`+md5Hex+`"`)
 	w.Header().Set("Content-Length", "0")
 	w.WriteHeader(http.StatusCreated)
+}
+
+// putOK answers a PUT that failed with err and reports whether err was nil.
+func (d *WebDAV) putOK(w http.ResponseWriter, rel string, err error) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, blobstore.ErrTooLarge):
+		http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
+	case errors.Is(err, store.ErrQuotaExceeded):
+		http.Error(w, "account storage is full", http.StatusInsufficientStorage)
+	case errors.Is(err, store.ErrBadGameID):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		d.Log.Error("webdav put", "path", rel, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+	return false
 }
 
 func (d *WebDAV) handleCopy(w http.ResponseWriter, r *http.Request, playerID int64, rel string) {
@@ -515,7 +546,12 @@ func (d *WebDAV) handleDelete(w http.ResponseWriter, r *http.Request, prof store
 	}
 	if saveRel, ok := strings.CutPrefix(rel, "saves/"); ok {
 		if info, ok := retroarch.ParseSavePath(saveRel); ok {
-			if _, err := d.Store.DeleteRetroArchSaveFile(ctx, prof.ID, info.GameID, info.ManifestPath); err != nil {
+			_, err := d.Store.DeleteRetroArchSaveFile(ctx, prof.ID, info.GameID, info.ManifestPath)
+			if errors.Is(err, store.ErrBadGameID) {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if err != nil {
 				d.Log.Error("webdav delete save", "path", rel, "error", err)
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return

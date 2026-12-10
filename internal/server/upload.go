@@ -50,30 +50,34 @@ func (p *panel) upload(w http.ResponseWriter, r *http.Request, a store.Account) 
 		}
 	}
 
-	files, err := p.receive(w, r, l.GameID)
+	err = storageFull(r.Context(), p.Store, a.ID, p.AccountQuota)
+	var files []transfer.File
+	if err == nil {
+		files, err = p.receive(w, r, l.GameID)
+	}
 	var res transfer.Result
 	if err == nil {
 		res, err = transfer.Detect(l.GameID, current, files)
 	}
+	if err == nil {
+		err = p.Store.ClaimBlobs(r.Context(), a.ID, p.AccountQuota, res.Manifest.Entries()...)
+	}
 	if err != nil {
+		status := http.StatusUnprocessableEntity
 		var problem transfer.Problem
 		var other transfer.OtherGame
 		switch {
 		case errors.As(err, &other):
 			err = transfer.Problem(p.otherGame(r, a, other))
+		case errors.Is(err, store.ErrQuotaExceeded):
+			status, err = http.StatusRequestEntityTooLarge, transfer.Problem("Your account's storage is full.")
 		case !errors.As(err, &problem):
 			p.fail(w, r, err)
 			return
 		}
-		w.WriteHeader(http.StatusUnprocessableEntity)
+		w.WriteHeader(status)
 		p.render(w, r, uploadPage(l, err.Error()))
 		return
-	}
-	for _, e := range res.Manifest.Entries() {
-		if err := p.Store.ClaimBlob(r.Context(), a.ID, e.SHA256); err != nil {
-			p.fail(w, r, err)
-			return
-		}
 	}
 	snap, changed, err := p.Store.Upload(r.Context(), a.ID, l.ID, res.Manifest, store.OriginUpload, nil)
 	if err != nil {

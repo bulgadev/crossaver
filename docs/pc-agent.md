@@ -136,7 +136,9 @@ For each emulator:
    running game, and a push could catch a save half written. Ryujinx also
    keeps its save open. The agent checks the process list (`/proc` on
    Linux, `tasklist` on Windows, `ps` on macOS) for the emulator's
-   executable names.
+   executable names, and again right before each pull writes, since
+   syncing can take a while: if the emulator opened in between, the pull
+   waits for the next pass.
 2. Report the emulator's profiles, with labels such as `Eden · bulga`, and
    learn which are bound.
 3. Sync every save on disk whose profile is bound.
@@ -152,7 +154,10 @@ as an emulator that was open closes: they check the process list every
 practice, saves sync when you close the emulator, and the newest save is
 pulled before you open it again. There's no folder watcher: saves only
 change while an emulator runs, when the agent waits anyway. Re-hashing every save each pass would be wasteful, so file hashes
-are cached by path, size and modification time.
+are cached by path, size and modification time. A hash taken within 3
+seconds of the file's modification time isn't trusted on the next pass:
+FAT and exFAT (SD cards, handhelds) store times in 2-second steps, so a
+second write of the same size right after the first can keep both.
 
 ## Running as a service
 
@@ -184,3 +189,21 @@ when all of them are complete and verified does it swap each one in
 through `<folder>.crossaver-old`. If the agent dies halfway through a
 swap, the next scan puts the old folder back. The code is in
 `internal/savefs`, and `TestRecoverInterruptedSwap` covers the crash.
+
+RetroArch, Dolphin's GameCube saves, PPSSPP and PCSX2 keep many games'
+saves in one shared folder, so a save there is a set of files
+(`savefs.Files`) rather than a folder:
+
+- A pull may only write its own game's files. Every path is checked
+  before anything touches disk, so a pull for one game can't overwrite
+  another's.
+- Every file is staged and verified first. Then each moves in, with the
+  file it replaces kept as `<file>.crossaver-old`; if a rename fails, the
+  ones before it are undone, so the save is all old or all new.
+- If the agent dies mid-commit, the next scan puts back any old file
+  whose new one is missing and clears the rest. Some files can end up new
+  and some old; the next sync sees a save that matches neither side, and
+  opens a conflict with both kept on the server.
+- Files are written under exactly the name the server has. On a
+  case-sensitive filesystem a pull won't create a file next to one whose
+  name differs only in case, since Windows and macOS couldn't hold both.

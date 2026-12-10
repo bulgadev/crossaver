@@ -117,3 +117,172 @@ func TestFilesPullNewGameAndRollbackOnError(t *testing.T) {
 		t.Fatalf("after pull: %s vs %s (%v)", after.Hash(), want.Hash(), err)
 	}
 }
+
+func filesEntry(rel, body string) manifest.Entry {
+	return manifest.Entry{Path: "account/" + rel, Size: int64(len(body)), SHA256: hashOf(body)}
+}
+
+// leftovers lists staging and backup files under root.
+func leftovers(t *testing.T, root string) []string {
+	t.Helper()
+	var out []string
+	filepath.WalkDir(root, func(p string, de os.DirEntry, err error) error {
+		if err == nil && strings.Contains(de.Name(), ".crossaver-") {
+			out = append(out, p)
+		}
+		return nil
+	})
+	return out
+}
+
+func TestFilesRollbackWhenARenameFails(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a.srm"), "old a")
+	write(t, filepath.Join(root, "b.srm"), "old b")
+	f := &Files{Root: root, Paths: []string{"account/a.srm", "account/b.srm"}}
+
+	// a and b move in, then c (a new file) fails.
+	failAt := filepath.Join(root, "c.srm")
+	rename = func(from, to string) error {
+		if to == failAt {
+			return errors.New("disk full")
+		}
+		return os.Rename(from, to)
+	}
+	t.Cleanup(func() { rename = os.Rename })
+
+	want, _ := manifest.New([]manifest.Entry{
+		filesEntry("a.srm", "new a"), filesEntry("b.srm", "new b"), filesEntry("c.srm", "new c"),
+	})
+	if err := f.Replace(want, fetchFrom("new a", "new b", "new c")); err == nil {
+		t.Fatal("Replace succeeded")
+	}
+	for name, body := range map[string]string{"a.srm": "old a", "b.srm": "old b"} {
+		if got, _ := os.ReadFile(filepath.Join(root, name)); string(got) != body {
+			t.Errorf("%s = %q, want %q", name, got, body)
+		}
+	}
+	if _, err := os.Stat(failAt); !os.IsNotExist(err) {
+		t.Error("new file survived the rollback")
+	}
+	if l := leftovers(t, root); len(l) > 0 {
+		t.Errorf("leftovers: %v", l)
+	}
+	if len(f.Paths) != 2 {
+		t.Errorf("Paths changed: %v", f.Paths)
+	}
+}
+
+func TestRecoverFiles(t *testing.T) {
+	root := t.TempDir()
+	// Crash between moving a.srm aside and moving its new copy in.
+	write(t, filepath.Join(root, "a.srm"+oldSuffix), "old a")
+	write(t, filepath.Join(root, "a.srm"+newSuffix), "new a")
+	// Crash after b.srm's new copy moved in, before its backup was dropped.
+	write(t, filepath.Join(root, "sub", "b.srm"), "new b")
+	write(t, filepath.Join(root, "sub", "b.srm"+oldSuffix), "old b")
+
+	if err := RecoverFiles(root); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "a.srm")); string(got) != "old a" {
+		t.Errorf("a.srm = %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "sub", "b.srm")); string(got) != "new b" {
+		t.Errorf("b.srm = %q", got)
+	}
+	if l := leftovers(t, root); len(l) > 0 {
+		t.Errorf("leftovers: %v", l)
+	}
+	if err := RecoverFiles(filepath.Join(root, "missing")); err != nil {
+		t.Errorf("missing root: %v", err)
+	}
+}
+
+func TestFilesRejectsCaseCollisions(t *testing.T) {
+	root := t.TempDir()
+	f := &Files{Root: root}
+	want, _ := manifest.New([]manifest.Entry{filesEntry("Game.srm", "x"), filesEntry("game.srm", "y")})
+	if err := f.Replace(want, fetchFrom("x", "y")); err == nil || !strings.Contains(err.Error(), "differ only in case") {
+		t.Fatalf("err = %v", err)
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Fatalf("wrote %v", entries)
+	}
+}
+
+// On a case-sensitive filesystem, a pull that would add Game.srm next to
+// the game.srm the emulator uses is refused, and nothing changes.
+func TestFilesRefusesSecondSpelling(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "game.srm"), "local")
+	f := &Files{Root: root, Paths: []string{"account/game.srm"}}
+	want, _ := manifest.New([]manifest.Entry{filesEntry("Game.srm", "server")})
+	if err := f.Replace(want, fetchFrom("server")); err == nil {
+		t.Fatal("Replace succeeded")
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "game.srm")); string(got) != "local" {
+		t.Fatalf("game.srm = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Game.srm")); !os.IsNotExist(err) {
+		t.Fatal("Game.srm was created")
+	}
+}
+
+// On a case-insensitive filesystem, game.srm and Game.srm are one file, so
+// dropping the old spelling must not delete what was just written. A
+// symlink stands in for that here.
+func TestFilesKeepsNewFileWhenOnlyCaseChanges(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "Game.srm"), "v1")
+	if err := os.Symlink("Game.srm", filepath.Join(root, "game.srm")); err != nil {
+		t.Skip(err)
+	}
+	f := &Files{Root: root, Paths: []string{"account/game.srm"}}
+	want, _ := manifest.New([]manifest.Entry{filesEntry("Game.srm", "v2")})
+	if err := f.Replace(want, fetchFrom("v2")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "game.srm")); string(got) != "v2" {
+		t.Fatalf("old spelling reads %q; it was removed", got)
+	}
+	got, err := f.Manifest()
+	if err != nil || got.Hash() != want.Hash() {
+		t.Fatalf("after replace: %v %v", got.Entries(), err)
+	}
+}
+
+func TestFilesAllowAndVerify(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "theirs.srm"), "theirs")
+	f := &Files{
+		Root: root,
+		Allow: func(mp string) error {
+			if mp == "account/theirs.srm" {
+				return errors.New("not ours")
+			}
+			return nil
+		},
+		Verify: func(staged, dst string) error {
+			if b, _ := os.ReadFile(staged); string(b) == "bad" {
+				return errors.New("bad content")
+			}
+			return nil
+		},
+	}
+	for _, e := range []manifest.Entry{filesEntry("theirs.srm", "mine"), filesEntry("mine.srm", "bad")} {
+		want, _ := manifest.New([]manifest.Entry{e})
+		if err := f.Replace(want, fetchFrom("mine", "bad")); err == nil {
+			t.Fatalf("%s: Replace succeeded", e.Path)
+		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "theirs.srm")); string(got) != "theirs" {
+		t.Fatalf("theirs.srm = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "mine.srm")); !os.IsNotExist(err) {
+		t.Fatal("rejected file moved in")
+	}
+	if l := leftovers(t, root); len(l) > 0 {
+		t.Errorf("leftovers: %v", l)
+	}
+}

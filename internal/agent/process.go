@@ -23,8 +23,9 @@ func runningProcesses() (map[string]bool, error) {
 
 	switch runtime.GOOS {
 	case "android":
-		// Android isolates /proc per app; the Android client checks foreground
-		// emulators through platform APIs before invoking a sync pass.
+		// Android isolates /proc per app, so no emulator ever looks open
+		// here. That's why the Android app only syncs when the player asks
+		// (in the app or from its Quick Settings tile), never on its own.
 		return names, nil
 	case "linux":
 		entries, err := os.ReadDir("/proc")

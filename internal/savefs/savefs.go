@@ -16,10 +16,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
 )
@@ -45,18 +46,26 @@ type Dir struct {
 
 // HashCache remembers file hashes by path, size and modification time.
 type HashCache struct {
-	mu sync.Mutex
-	m  map[string]cachedHash
+	mu  sync.Mutex
+	m   map[string]cachedHash
+	now func() time.Time
 }
 
 type cachedHash struct {
 	size  int64
 	mtime int64
 	sum   string
+	at    time.Time // when sum was computed
 }
 
+// racyWindow is how long after a file's mtime a hash of it stays suspect.
+// FAT and exFAT (SD cards, handhelds) store mtimes in 2-second steps, so a
+// second same-size write in the same step keeps size and mtime; a hash taken
+// within this window of the mtime may predate it (git's "racy" rule).
+const racyWindow = 3 * time.Second
+
 // NewHashCache returns an empty cache.
-func NewHashCache() *HashCache { return &HashCache{m: map[string]cachedHash{}} }
+func NewHashCache() *HashCache { return &HashCache{m: map[string]cachedHash{}, now: time.Now} }
 
 func (c *HashCache) hash(p string) (string, int64, error) {
 	if c == nil {
@@ -69,15 +78,16 @@ func (c *HashCache) hash(p string) (string, int64, error) {
 	c.mu.Lock()
 	h, ok := c.m[p]
 	c.mu.Unlock()
-	if ok && h.size == st.Size() && h.mtime == st.ModTime().UnixNano() {
+	if ok && h.size == st.Size() && h.mtime == st.ModTime().UnixNano() && h.at.Sub(st.ModTime()) > racyWindow {
 		return h.sum, h.size, nil
 	}
+	at := c.now()
 	sum, n, err := hashFile(p)
 	if err != nil {
 		return "", 0, err
 	}
 	c.mu.Lock()
-	c.m[p] = cachedHash{size: n, mtime: st.ModTime().UnixNano(), sum: sum}
+	c.m[p] = cachedHash{size: n, mtime: st.ModTime().UnixNano(), sum: sum, at: at}
 	c.mu.Unlock()
 	return sum, n, nil
 }
@@ -139,6 +149,9 @@ func (d Dir) Open(p string) (io.ReadCloser, error) {
 // for are emptied: the caller only replaces a save the server already
 // stores (the sync rule guarantees that), so nothing is lost.
 func (d Dir) Replace(m manifest.Manifest, fetch Fetcher) error {
+	if err := caseCollision(m.Entries()); err != nil {
+		return err
+	}
 	byArea := map[string][]manifest.Entry{}
 	for _, e := range m.Entries() {
 		area, _, _ := strings.Cut(e.Path, "/")
@@ -210,15 +223,55 @@ func (d Dir) resolve(p string) (string, error) {
 }
 
 // join puts a validated relative path under root. ValidatePath already
-// rules out "..", so the check can't fail today; it stays as a second lock
-// in case the rules ever loosen.
+// rules out "..", so IsLocal can't fail on that today; it stays as a second
+// lock in case the rules ever loosen.
 func join(root, rel string) (string, error) {
-	full := filepath.Join(root, filepath.FromSlash(path.Clean(rel)))
-	r, err := filepath.Rel(root, full)
-	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return "", fmt.Errorf("savefs: %s escapes %s", rel, root)
 	}
-	return full, nil
+	if runtime.GOOS == "windows" {
+		if err := windowsName(rel); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(root, filepath.FromSlash(rel)), nil
+}
+
+// windowsName rejects a slash-separated path Windows would not store as
+// written: a ":" opens an alternate data stream, a trailing dot or space is
+// silently dropped, and device names like CON or COM1.txt open the device.
+// Other systems store all of these as ordinary names, so it only runs on
+// Windows; a save that uses them still syncs between the others.
+func windowsName(rel string) error {
+	for _, seg := range strings.Split(rel, "/") {
+		bad := strings.ContainsAny(seg, `:<>"|?*`) || strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ")
+		stem, _, _ := strings.Cut(seg, ".")
+		switch stem = strings.ToUpper(strings.TrimRight(stem, " ")); {
+		case stem == "CON", stem == "PRN", stem == "AUX", stem == "NUL":
+			bad = true
+		case len(stem) == 4 && (stem[:3] == "COM" || stem[:3] == "LPT") && stem[3] >= '1' && stem[3] <= '9':
+			bad = true
+		}
+		if bad {
+			return fmt.Errorf("savefs: %q is not a valid file name on Windows", rel)
+		}
+	}
+	return nil
+}
+
+// caseCollision rejects a manifest with two paths that differ only in case:
+// on Windows and macOS they are one file, so writing both would silently
+// keep one or fail half way.
+func caseCollision(entries []manifest.Entry) error {
+	seen := make(map[string]string, len(entries))
+	for _, e := range entries {
+		k := strings.ToLower(e.Path)
+		if other, ok := seen[k]; ok {
+			return fmt.Errorf("savefs: %q and %q differ only in case", other, e.Path)
+		}
+		seen[k] = e.Path
+	}
+	return nil
 }
 
 func writeFile(dst string, e manifest.Entry, fetch Fetcher) error {

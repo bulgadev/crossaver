@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bulgaaw.crossaver.ui.CrossaverTheme
 import com.bulgaaw.crossaver.ui.MainScreen
+import com.bulgaaw.crossaver.sync.SyncWorker
 import com.bulgaaw.crossaver.ui.MainViewModel
 import com.bulgaaw.crossaver.util.StorageHelper
 
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SyncWorker.cancelLegacyPeriodic(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -77,7 +79,6 @@ class MainActivity : ComponentActivity() {
                     onAddEmulator = vm::addEmulator,
                     onToggleEmulator = vm::toggleEmulator,
                     onRemoveEmulator = vm::removeEmulator,
-                    onUpdateAutoSync = vm::updateAutoSync,
                     onUnlinkDevice = vm::unlinkDevice,
                     onDismissBanner = vm::clearBanner,
                 )

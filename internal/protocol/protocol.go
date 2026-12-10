@@ -153,7 +153,8 @@ const (
 	ErrMissingBlobs = "missing_blobs" // Error.Missing lists them
 	ErrRetry        = "retry"         // the line changed; call /sync again
 	ErrProtocol     = "protocol"      // unsupported protocol version
-	ErrTooLarge     = "too_large"
+	ErrTooLarge     = "too_large"     // a blob over the size limit, or the account's storage is full
+	ErrRateLimited  = "rate_limited"  // too many requests; try again later
 	ErrInternal     = "internal"
 )
 

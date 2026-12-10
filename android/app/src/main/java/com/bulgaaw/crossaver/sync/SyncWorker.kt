@@ -13,19 +13,17 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.bulgaaw.crossaver.MainActivity
 import com.bulgaaw.crossaver.R
 import com.bulgaaw.crossaver.data.AppConfigStore
 import com.bulgaaw.crossaver.data.CoreBridge
 import com.bulgaaw.crossaver.util.StorageHelper
-import java.util.concurrent.TimeUnit
 
 class SyncWorker(
     appContext: Context,
@@ -33,6 +31,13 @@ class SyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        if (!inputData.getBoolean(KEY_MANUAL, false)) {
+            // A periodic job scheduled by an older version. Background sync could pull a save
+            // while an emulator has it open, so cancel the job instead of syncing.
+            cancelLegacyPeriodic(applicationContext)
+            return Result.success()
+        }
+
         val store = AppConfigStore(applicationContext)
         val cfg = store.load()
         if (!cfg.isPaired || cfg.emulators.none { it.enabled }) {
@@ -79,32 +84,16 @@ class SyncWorker(
     }
 
     companion object {
+        /** Unique name of the periodic sync older versions scheduled. */
         private const val PERIODIC_WORK_NAME = "crossaver_periodic_sync"
         private const val IMMEDIATE_WORK_NAME = "crossaver_immediate_sync"
         private const val CHANNEL_ID = "crossaver_sync"
         private const val NOTIF_ID = 1001
+        private const val KEY_MANUAL = "manual"
         const val KEY_NOTIFY_ALWAYS = "notify_always"
 
-        fun schedulePeriodic(context: Context, enabled: Boolean, intervalMinutes: Long) {
-            val wm = WorkManager.getInstance(context.applicationContext)
-            if (!enabled) {
-                wm.cancelUniqueWork(PERIODIC_WORK_NAME)
-                return
-            }
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-            val req = PeriodicWorkRequestBuilder<SyncWorker>(
-                intervalMinutes.coerceAtLeast(15L),
-                TimeUnit.MINUTES,
-            )
-                .setConstraints(constraints)
-                .build()
-            wm.enqueueUniquePeriodicWork(
-                PERIODIC_WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
-                req,
-            )
+        fun cancelLegacyPeriodic(context: Context) {
+            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(PERIODIC_WORK_NAME)
         }
 
         fun enqueueNow(context: Context, notifyAlways: Boolean = true) {
@@ -113,7 +102,7 @@ class SyncWorker(
                 .build()
             val req = OneTimeWorkRequestBuilder<SyncWorker>()
                 .setConstraints(constraints)
-                .setInputData(androidx.work.workDataOf(KEY_NOTIFY_ALWAYS to notifyAlways))
+                .setInputData(workDataOf(KEY_MANUAL to true, KEY_NOTIFY_ALWAYS to notifyAlways))
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 IMMEDIATE_WORK_NAME,

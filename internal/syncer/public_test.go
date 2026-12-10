@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"testing"
@@ -121,7 +122,7 @@ func TestPublicAPI(t *testing.T) {
 	}
 
 	resp, b = call("GET", fmt.Sprintf("/snapshots/%d/download?format=jksv", head), reader, nil)
-	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Disposition"), `attachment; filename="switch-`) {
+	if _, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); resp.StatusCode != 200 || !strings.HasPrefix(params["filename"], "switch-") {
 		t.Fatalf("download: %d %v", resp.StatusCode, resp.Header)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))

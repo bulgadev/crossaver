@@ -23,6 +23,8 @@ go build -o crossaver-server ./cmd/crossaver-server
 | | `CROSSAVER_GITHUB_CLIENT_ID`, `CROSSAVER_GITHUB_CLIENT_SECRET` | none. Both set turns on "Continue with GitHub". |
 | `-homepage` | `CROSSAVER_HOMEPAGE` | off. On, signed-out visitors get the project's homepage at `/`, and `/download` lists the latest release ([homepage.md](homepage.md)). For the public server. |
 | `-downloads` | `CROSSAVER_DOWNLOADS` | none. A folder of release files the downloads page offers from this server, ahead of GitHub's ([homepage.md](homepage.md#the-downloads-page)). |
+| `-account-quota` | `CROSSAVER_ACCOUNT_QUOTA` | `1G` with open registration, `0` (no limit) when closed. The most each account may store, counting each distinct file once across its history. Bytes, or with a `K`, `M` or `G` suffix (powers of 1024); `0` is no limit. |
+| `-trust-proxy` | `CROSSAVER_TRUST_PROXY` | off. On, per-network rate limits read the client's address from `CF-Connecting-IP`, `X-Real-IP` or `X-Forwarded-For`. Set it only behind a reverse proxy that overwrites those headers; otherwise anyone can claim any address. |
 | `-debug` | `CROSSAVER_DEBUG` | off (logs every request when on) |
 
 Or with Docker, using the `Dockerfile` at the root of the repository:
@@ -124,6 +126,19 @@ To back up, stop the server and copy the folder. Or, while it runs, use
 never modified after they're written, so copying them while the server
 runs is safe.
 
+Blobs are removed only by the hourly cleanup, and only once nothing in
+the database uses them and they're over an hour old. It runs once at
+start and then every hour: it deletes expired sessions and pairings,
+sign-in tokens over a day old, and claims on blobs that no snapshot or
+RetroArch file uses, then removes from disk the blobs nothing claims and
+temporary files left in `blobs/tmp/`. Uploading a blob the server
+already has resets its hour, so an upload waiting for its commit is
+never removed.
+
+The HTTP server gives a request 10 seconds to send its headers and 5
+minutes to arrive in full, and a response 5 minutes to go out, so a
+stalled client can't hold a connection forever.
+
 ## Database
 
 The schema starts at `internal/store/schema.sql` (version 1), and each
@@ -153,7 +168,9 @@ existing device tokens keep working.
 | `snapshots` | manifest (canonical text), content hash, size, parent, merge parent, the profile that made it, where it came from (`sync`, `choice`, `restore`, `upload`), pinned, note |
 | `bases` | per (profile, line): the snapshot that profile last synced |
 | `conflicts` | open and resolved conflicts. At most one open per (line, profile). |
-| `account_blobs` | which account may read which blob |
+| `account_blobs` | which account may read which blob, its size (for the account's quota) and when it was claimed (since schema version 9) |
+| `webdav_files` | RetroArch's non-save files, per player: path, SHA-256, MD5, size |
+| `blob_md5` | the MD5 of a blob, which RetroArch's manifest uses |
 | `settings` | the setup code's hash, until setup is done |
 
 The database runs with a single connection. Every write is a short

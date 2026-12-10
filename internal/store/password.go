@@ -37,6 +37,17 @@ var (
 	ErrInvalidCredentials = errors.New("store: invalid email or password")
 )
 
+// argonSlots caps how many Argon2id hashes run at once. Each holds
+// argonMemory while it runs, so a flood of sign-ins waits here instead of
+// using up the server's memory: four slots is at most 76 MiB.
+var argonSlots = make(chan struct{}, 4)
+
+func idKey(password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) []byte {
+	argonSlots <- struct{}{}
+	defer func() { <-argonSlots }()
+	return argon2.IDKey(password, salt, passes, memory, threads, keyLen)
+}
+
 // dummyPasswordHash is checked when an email has no account or no password,
 // so failed sign-ins spend the same time hashing either way.
 const dummyPasswordHash = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -61,7 +72,7 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	key := idKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemory, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -115,6 +126,6 @@ func VerifyPassword(password, encoded string) bool {
 	if err != nil || len(want) == 0 || len(want) > 128 {
 		return false
 	}
-	got := argon2.IDKey([]byte(password), salt, uint32(iterations), uint32(memory), uint8(threads), uint32(len(want)))
+	got := idKey([]byte(password), salt, uint32(iterations), uint32(memory), uint8(threads), uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1
 }

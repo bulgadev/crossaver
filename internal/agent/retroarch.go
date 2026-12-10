@@ -3,12 +3,14 @@ package agent
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/retroarch"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
@@ -128,6 +130,9 @@ func expandRetroArchPath(baseDir, raw string) string {
 // stem into one LocalSave per game.
 func (r *RetroArch) Saves() ([]LocalSave, error) {
 	root := r.savesDir()
+	if err := savefs.RecoverFiles(root); err != nil {
+		return nil, err
+	}
 	type group struct {
 		game  string
 		title string
@@ -184,7 +189,7 @@ func (r *RetroArch) Saves() ([]LocalSave, error) {
 			Game:    g.game,
 			Title:   g.title,
 			Profile: retroarchDefaultProfile,
-			Save:    &savefs.Files{Root: root, Paths: g.paths},
+			Save:    retroarchFiles(root, g.game, g.paths),
 		})
 	}
 	return out, nil
@@ -197,5 +202,18 @@ func (r *RetroArch) SaveFor(game, profile string) (syncer.Save, bool, error) {
 	if !strings.HasPrefix(game, retroarch.Platform+":") || profile != retroarchDefaultProfile {
 		return nil, false, nil
 	}
-	return &savefs.Files{Root: r.savesDir()}, true, nil
+	return retroarchFiles(r.savesDir(), game, nil), true, nil
+}
+
+// retroarchFiles is one game's files in the shared saves folder. A pull may
+// only write paths that map back to the same game, so a manifest can't
+// overwrite another game's save that sits next to it.
+func retroarchFiles(root, game string, paths []string) *savefs.Files {
+	return &savefs.Files{Root: root, Paths: paths, Allow: func(mp string) error {
+		rel, _ := strings.CutPrefix(mp, manifest.AreaAccount+"/")
+		if info, ok := retroarch.ParseSavePath(rel); !ok || info.ManifestPath != mp || info.GameID != game {
+			return fmt.Errorf("retroarch: %s is not a save of %s", mp, game)
+		}
+		return nil
+	}}
 }

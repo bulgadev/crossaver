@@ -32,7 +32,7 @@ AAR with `gomobile bind`.
 5. Tap **Sync now**. On the first sync, any newly discovered profile appears on
    your server's **Devices** page; assign it to a player once, then sync again.
 6. Optional: add the **Sync saves** Quick Settings tile to sync in one tap right
-   after closing an emulator, or enable periodic background sync in **Settings**.
+   after closing an emulator.
 
 ## Building
 

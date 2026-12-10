@@ -9,13 +9,16 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fxamacker/cbor/v2"
+	"github.com/go-webauthn/webauthn/webauthn"
 )
 
 // authenticator is a software passkey: it makes the same bytes a phone or
@@ -298,5 +301,58 @@ func TestPasskeyNames(t *testing.T) {
 	}
 	if got := passkeyName("Mozilla/5.0 (Macintosh)", "cross-platform"); got != "Phone or security key" {
 		t.Errorf("cross-platform: %q", got)
+	}
+}
+
+// A full ceremony table makes room by dropping the oldest sign-in, never a
+// signed-in account's add.
+func TestPasskeyCeremoniesMakeRoom(t *testing.T) {
+	k, err := newPasskeys("https://saves.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().Add(time.Minute)
+	k.ceremonies["add"] = ceremony{account: 7, expires: start}
+	for i := 1; len(k.ceremonies) < maxCeremonies; i++ {
+		k.ceremonies[fmt.Sprint("signin-", i)] = ceremony{expires: start.Add(time.Duration(i) * time.Millisecond)}
+	}
+
+	id := k.begin(0, &webauthn.SessionData{})
+	if len(k.ceremonies) != maxCeremonies {
+		t.Fatalf("%d ceremonies, cap is %d", len(k.ceremonies), maxCeremonies)
+	}
+	if _, ok := k.ceremonies[id]; !ok {
+		t.Fatal("the new sign-in wasn't kept")
+	}
+	if _, ok := k.ceremonies["add"]; !ok {
+		t.Fatal("a sign-in pushed out an account adding a passkey")
+	}
+	if _, ok := k.ceremonies["signin-1"]; ok {
+		t.Fatal("the oldest sign-in is still there")
+	}
+
+	// With only adds left, the oldest add goes.
+	clear(k.ceremonies)
+	for i := 0; len(k.ceremonies) < maxCeremonies; i++ {
+		k.ceremonies[fmt.Sprint("add-", i)] = ceremony{account: 7, expires: start.Add(time.Duration(i) * time.Millisecond)}
+	}
+	k.begin(7, &webauthn.SessionData{})
+	if _, ok := k.ceremonies["add-0"]; ok || len(k.ceremonies) != maxCeremonies {
+		t.Fatalf("with only adds: oldest kept %v, %d ceremonies", ok, len(k.ceremonies))
+	}
+}
+
+func TestPasskeySignInStartsAreLimitedPerIP(t *testing.T) {
+	s := newPasskeySite(t)
+	s.setUp("me@example.com")
+	b := s.browser()
+	for i := range passkeyStartsPerIP {
+		if status, _ := s.postJSON(b, "/login/passkey/start", nil); status != http.StatusOK {
+			t.Fatalf("start %d: %d", i, status)
+		}
+	}
+	status, answer := s.postJSON(b, "/login/passkey/start", nil)
+	if status != http.StatusTooManyRequests || answer["message"] == "" {
+		t.Fatalf("over the limit: %d %v", status, answer)
 	}
 }

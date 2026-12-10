@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/syncer"
 )
 
 func buildTestSFO(title string) []byte {
@@ -242,5 +243,114 @@ func mustWrite(t *testing.T, path string, data []byte) {
 	t.Helper()
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A pull for one GameCube game only writes .gci files of that game, and
+// never over another game's .gci, even under a spoofed file name.
+func TestDolphinPullStaysInItsGame(t *testing.T) {
+	root := t.TempDir()
+	card := filepath.Join(root, "GC", "USA", "Card A")
+	mkfile(t, filepath.Join(card, "01-GALE-Melee.gci"), string(makeGCI("GALE01", []byte("melee"))))
+	mkfile(t, filepath.Join(card, "01-GMSE-Sunshine.gci"), string(makeGCI("GMSE01", []byte("sunshine"))))
+	em := &Dolphin{Dir: root}
+
+	saves, err := em.Saves()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk syncer.Save
+	for _, s := range saves {
+		if s.Game == "gc:GALE01" {
+			onDisk = s.Save
+		}
+	}
+	fresh, _, _ := em.SaveFor("gc:GALE01", "default")
+	melee := string(makeGCI("GALE01", []byte("melee-2")))
+	for name, s := range map[string]syncer.Save{"Saves": onDisk, "SaveFor": fresh} {
+		for desc, files := range map[string]map[string]string{
+			"non-.gci file":          {"account/USA/Card A/notes.txt": melee},
+			"other game's header":    {"account/USA/Card A/01-GALE-New.gci": string(makeGCI("GMSE01", []byte("x")))},
+			"spoofed name over GMSE": {"account/USA/Card A/01-GMSE-Sunshine.gci": melee},
+		} {
+			if err := replaceWith(s, files); err == nil {
+				t.Errorf("%s: accepted %s", name, desc)
+			}
+		}
+	}
+	if got := read(t, filepath.Join(card, "01-GMSE-Sunshine.gci")); got != string(makeGCI("GMSE01", []byte("sunshine"))) {
+		t.Fatal("another game's save was overwritten")
+	}
+	if err := replaceWith(onDisk, map[string]string{"account/USA/Card A/01-GALE-Melee.gci": melee}); err != nil {
+		t.Fatalf("pull over the game's own file: %v", err)
+	}
+	if got := read(t, filepath.Join(card, "01-GALE-Melee.gci")); got != melee {
+		t.Fatal("own save not updated")
+	}
+}
+
+func TestPPSSPPAndPCSX2PullsStayInTheirGame(t *testing.T) {
+	pspRoot := t.TempDir()
+	mkfile(t, filepath.Join(pspRoot, "PSP", "SAVEDATA", "ULUS10041DATA00", "DATA.BIN"), "mine")
+	mkfile(t, filepath.Join(pspRoot, "PSP", "SAVEDATA", "ULES001250000", "DATA.BIN"), "other")
+	psp := &PPSSPP{Dir: pspRoot}
+	pspSaves, err := psp.Saves()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pspDisk syncer.Save
+	for _, s := range pspSaves {
+		if s.Game == "psp:ULUS10041" {
+			pspDisk = s.Save
+		}
+	}
+	pspFresh, _, _ := psp.SaveFor("psp:ULUS10041", "default")
+	for name, s := range map[string]syncer.Save{"Saves": pspDisk, "SaveFor": pspFresh} {
+		for desc, files := range map[string]map[string]string{
+			"other game's slot": {"account/ULES001250000/DATA.BIN": "bad"},
+			"top-level file":    {"account/stray.bin": "bad"},
+		} {
+			if err := replaceWith(s, files); err == nil {
+				t.Errorf("psp %s: accepted %s", name, desc)
+			}
+		}
+	}
+	if err := replaceWith(pspDisk, map[string]string{"account/ULUS10041DATA00/DATA.BIN": "mine-2"}); err != nil {
+		t.Fatalf("psp own file: %v", err)
+	}
+	if got := read(t, filepath.Join(pspRoot, "PSP", "SAVEDATA", "ULES001250000", "DATA.BIN")); got != "other" {
+		t.Fatal("other PSP game's save was touched")
+	}
+
+	ps2Root := t.TempDir()
+	mkfile(t, filepath.Join(ps2Root, "memcards", "Mcd001.ps2", "BASLUS-20312FFX", "save"), "mine")
+	mkfile(t, filepath.Join(ps2Root, "memcards", "Mcd001.ps2", "BESLES-53336MGS3", "save"), "other")
+	ps2 := &PCSX2{Dir: ps2Root}
+	ps2Saves, err := ps2.Saves()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ps2Disk syncer.Save
+	for _, s := range ps2Saves {
+		if s.Game == "ps2:SLUS-20312" {
+			ps2Disk = s.Save
+		}
+	}
+	ps2Fresh, _, _ := ps2.SaveFor("ps2:SLUS-20312", "default")
+	for name, s := range map[string]syncer.Save{"Saves": ps2Disk, "SaveFor": ps2Fresh} {
+		for desc, files := range map[string]map[string]string{
+			"other game's dir": {"account/Mcd001.ps2/BESLES-53336MGS3/save": "bad"},
+			"card-level file":  {"account/Mcd001.ps2/stray": "bad"},
+		} {
+			if err := replaceWith(s, files); err == nil {
+				t.Errorf("ps2 %s: accepted %s", name, desc)
+			}
+		}
+	}
+	if err := replaceWith(ps2Disk, map[string]string{"account/Mcd001.ps2/BASLUS-20312FFX/save": "mine-2"}); err != nil {
+		t.Fatalf("ps2 own file: %v", err)
+	}
+	if got := read(t, filepath.Join(ps2Root, "memcards", "Mcd001.ps2", "BESLES-53336MGS3", "save")); got != "other" {
+		t.Fatal("other PS2 game's save was touched")
 	}
 }

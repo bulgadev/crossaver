@@ -40,7 +40,8 @@ Source: RetroArch `network/cloud_sync/webdav.c` and `tasks/task_cloudsync.c`.
 
 - Endpoint: `/webdav/retroarch/` with HTTP Basic Auth (`cxd_...` device
   token as password; revoking or unbinding the device in the panel stops
-  syncing immediately).
+  syncing immediately). Only a token from **Connect RetroArch** works;
+  another device's token gets `403 Forbidden`.
 - `OPTIONS` advertises `DAV: 1` and WebDAV methods (`MKCOL`, `COPY`, `MOVE`,
   `PROPFIND`, `GET`, `HEAD`, `PUT`, `DELETE`).
 - `GET /webdav/retroarch/manifest.server` is synthesized dynamically from
@@ -52,6 +53,22 @@ Source: RetroArch `network/cloud_sync/webdav.c` and `tasks/task_cloudsync.c`.
 - `PUT /webdav/retroarch/saves/<relpath>` stores the file as a crossaver
   snapshot on its `retroarch:<id>` line (grouping companion files like
   `.srm` + `.rtc` onto one game line). Every version stays in history.
+- Uploads follow the [sync rule](sync-rule.md) like any device's.
+  RetroArch doesn't say which version it edited, so crossaver uses the
+  last one this device uploaded or downloaded (a `GET` of a save counts).
+  Built on the current save, an upload becomes the new current save.
+  Built on an older one, because another device saved in between and
+  RetroArch hadn't downloaded it yet, it's kept as this device's side of
+  a conflict and the current save stays, until you choose on the panel
+  or the device downloads the current save. An upload of the file the
+  current save already has, or of the one this device last had, stores
+  nothing.
+- Paths match case-insensitively, as RetroArch compares them: a save's
+  file replaces the same name in any case, and a non-save file is looked
+  up by exact name first, then in any case.
+- A full account gets `507 Insufficient Storage` (see
+  [security.md](security.md#storage)), and each player may keep 10,000
+  non-save files.
 - `COPY` backups to `deleted/` (sent by RetroArch when destructive sync is
   off) return `201 Created` when the file exists and `404 Not Found` on a
   first upload; crossaver's immutable snapshots already preserve every old
@@ -91,6 +108,10 @@ computer (turn WebDAV Cloud Sync off on that machine if you do):
 
 Then bind the `RetroArch · Saves` profile to a player on the panel's
 **Devices** page.
+
+RetroArch keeps every game's saves in one folder, so a pull writes only
+its own game's files, staged and swapped in all or nothing (see
+[pc-agent.md](pc-agent.md#restores)).
 
 ## Game identity and layout
 

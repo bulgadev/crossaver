@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func hashOf(s string) string {
@@ -23,11 +25,11 @@ func TestPutAndOpen(t *testing.T) {
 	if s.Has(h) {
 		t.Fatal("empty store has blob")
 	}
-	if err := s.Put(h, strings.NewReader("hello save"), 1<<20); err != nil {
+	if _, err := s.Put(h, strings.NewReader("hello save"), 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	// Idempotent.
-	if err := s.Put(h, strings.NewReader("hello save"), 1<<20); err != nil {
+	if _, err := s.Put(h, strings.NewReader("hello save"), 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	f, size, err := s.Open(h)
@@ -44,7 +46,7 @@ func TestPutAndOpen(t *testing.T) {
 func TestPutRejectsWrongContent(t *testing.T) {
 	s, _ := Open(t.TempDir())
 	h := hashOf("expected")
-	if err := s.Put(h, strings.NewReader("something else"), 1<<20); !errors.Is(err, ErrHashMismatch) {
+	if _, err := s.Put(h, strings.NewReader("something else"), 1<<20); !errors.Is(err, ErrHashMismatch) {
 		t.Fatalf("err = %v", err)
 	}
 	if s.Has(h) {
@@ -57,13 +59,13 @@ func TestPutRejectsWrongContent(t *testing.T) {
 func TestPutOfStoredBlobIsChecked(t *testing.T) {
 	s, _ := Open(t.TempDir())
 	h := hashOf("stored")
-	if err := s.Put(h, strings.NewReader("stored"), 1<<20); err != nil {
+	if _, err := s.Put(h, strings.NewReader("stored"), 1<<20); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Put(h, strings.NewReader(""), 1<<20); !errors.Is(err, ErrHashMismatch) {
+	if _, err := s.Put(h, strings.NewReader(""), 1<<20); !errors.Is(err, ErrHashMismatch) {
 		t.Fatalf("empty re-upload: %v", err)
 	}
-	if err := s.Put(h, strings.NewReader("stored and more"), 6); !errors.Is(err, ErrTooLarge) {
+	if _, err := s.Put(h, strings.NewReader("stored and more"), 6); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("oversized re-upload: %v", err)
 	}
 }
@@ -71,10 +73,10 @@ func TestPutOfStoredBlobIsChecked(t *testing.T) {
 func TestPutLimit(t *testing.T) {
 	s, _ := Open(t.TempDir())
 	body := strings.Repeat("x", 100)
-	if err := s.Put(hashOf(body), strings.NewReader(body), 99); !errors.Is(err, ErrTooLarge) {
+	if _, err := s.Put(hashOf(body), strings.NewReader(body), 99); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v", err)
 	}
-	if err := s.Put(hashOf(body), strings.NewReader(body), 100); err != nil {
+	if _, err := s.Put(hashOf(body), strings.NewReader(body), 100); err != nil {
 		t.Fatalf("exact limit: %v", err)
 	}
 }
@@ -99,5 +101,53 @@ func TestAdd(t *testing.T) {
 	}
 	if _, _, err := s.Add(strings.NewReader("too long"), 3); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("over the limit: %v", err)
+	}
+}
+
+func TestGC(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	add := func(content string, at time.Time) string {
+		t.Helper()
+		h, _, err := s.Add(strings.NewReader(content), 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(s.path(h), at, at); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	kept, unused, recent := add("kept", old), add("unused", old), add("recent", time.Now())
+	stale, _ := s.TempFile()
+	stale.Close()
+	os.Chtimes(stale.Name(), old, old)
+	fresh, _ := s.TempFile()
+	fresh.Close()
+
+	n, err := s.GC(map[string]bool{kept: true}, time.Hour)
+	if err != nil || n != 2 {
+		t.Fatalf("GC removed %d, %v; want the unused blob and the stale temp file", n, err)
+	}
+	for h, want := range map[string]bool{kept: true, unused: false, recent: true} {
+		if s.Has(h) != want {
+			t.Errorf("Has(%s) = %v, want %v", h[:8], !want, want)
+		}
+	}
+	if _, err := os.Stat(fresh.Name()); err != nil {
+		t.Errorf("fresh temp file: %v", err)
+	}
+
+	// Uploading a blob again gives it a new grace period.
+	unused = add("unused", old)
+	if _, err := s.Put(unused, strings.NewReader("unused"), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.GC(map[string]bool{kept: true}, time.Hour); n != 0 || !s.Has(unused) {
+		t.Fatalf("GC after a fresh upload removed %d, blob there: %v", n, s.Has(unused))
 	}
 }

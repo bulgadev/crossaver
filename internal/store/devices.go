@@ -41,11 +41,15 @@ type Profile struct {
 // PairingTTL is how long a pairing code stays valid.
 const PairingTTL = 10 * time.Minute
 
+// maxPendingPairings caps the codes waiting for approval at once. Anyone
+// can start a pairing, so this bounds what they can add to the database.
+const maxPendingPairings = 10_000
+
 // CreatePlayer adds a player to an account.
 func (s *Store) CreatePlayer(ctx context.Context, accountID int64, name string) (Player, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 64 {
-		return Player{}, errors.New("store: a player name needs 1 to 64 characters")
+	name, err := validName(name)
+	if err != nil {
+		return Player{}, err
 	}
 	res, err := s.db.ExecContext(ctx,
 		"INSERT INTO players (account_id, name, created_at) VALUES (?, ?, ?)", accountID, name, s.unix())
@@ -112,19 +116,40 @@ func (s *Store) StartPairing(ctx context.Context, name, kind string) (code, poll
 	now := s.now()
 	expires = now.Add(PairingTTL)
 	pollSecret = newSecret()
-	// 32^8 codes; a collision with a live code is unlikely but cheap to
-	// retry.
-	for attempt := 0; attempt < 5; attempt++ {
-		code = newPairCode()
-		_, err = s.db.ExecContext(ctx, `
-			INSERT INTO pairings (code, poll_hash, name, kind, created_at, expires_at)
-			VALUES (?, ?, ?, ?, ?, ?)`,
-			code, hashSecret(pollSecret), name, kind, now.Unix(), expires.Unix())
-		if err == nil {
-			return code, pollSecret, expires, nil
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		// Pairings are short-lived, so starting one clears out the dead.
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM pairings WHERE (approved_at IS NULL AND expires_at <= ?1) OR created_at < ?1 - 86400`,
+			now.Unix()); err != nil {
+			return err
 		}
+		var pending int
+		if err := tx.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM pairings WHERE approved_at IS NULL").Scan(&pending); err != nil {
+			return err
+		}
+		if pending >= maxPendingPairings {
+			return ErrRateLimited
+		}
+		// 32^8 codes; a collision with a live code is unlikely but cheap
+		// to retry.
+		var err error
+		for attempt := 0; attempt < 5; attempt++ {
+			code = newPairCode()
+			_, err = tx.ExecContext(ctx, `
+				INSERT INTO pairings (code, poll_hash, name, kind, created_at, expires_at)
+				VALUES (?, ?, ?, ?, ?, ?)`,
+				code, hashSecret(pollSecret), name, kind, now.Unix(), expires.Unix())
+			if err == nil {
+				return nil
+			}
+		}
+		return err
+	})
+	if err != nil {
+		return "", "", time.Time{}, err
 	}
-	return "", "", time.Time{}, err
+	return code, pollSecret, expires, nil
 }
 
 // PendingPairing is a device waiting for its code to be approved.

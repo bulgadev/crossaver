@@ -136,7 +136,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "413":
-          description: The zip is over 2 GiB.
+          description: "The zip is over 2 GiB, or `too_large`: the account's storage is full."
         "422":
           description: "`bad_upload`: not a zip, another game's save, more than one save, or empty. The message says which."
           content:
@@ -330,7 +330,7 @@ components:
       properties:
         code:
           type: string
-          enum: [unauthorized, insufficient_scope, not_found, bad_request, not_current, bad_upload, internal]
+          enum: [unauthorized, insufficient_scope, not_found, bad_request, not_current, bad_upload, too_large, internal]
         message: { type: string }
         scope: { type: string, description: "For `insufficient_scope`: the scope needed." }
         current: { type: integer, description: "For `not_current`: the current version." }

@@ -11,8 +11,6 @@ data class AppConfig(
     val token: String,
     val deviceName: String,
     val emulators: List<ConfiguredEmulator>,
-    val autoSyncEnabled: Boolean,
-    val autoSyncMinutes: Long,
 ) {
     val isPaired: Boolean get() = token.isNotBlank()
 }
@@ -24,25 +22,48 @@ class AppConfigStore(context: Context) {
         val defaultName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
         return AppConfig(
             serverUrl = prefs.getString(KEY_SERVER, null) ?: CoreBridge.defaultServer(),
-            token = prefs.getString(KEY_TOKEN, "") ?: "",
+            token = loadToken(),
             deviceName = prefs.getString(KEY_DEVICE_NAME, null) ?: defaultName,
             emulators = ModelJson.parseConfiguredEmulators(prefs.getString(KEY_EMULATORS, "") ?: ""),
-            autoSyncEnabled = prefs.getBoolean(KEY_AUTO_SYNC, false),
-            autoSyncMinutes = prefs.getLong(KEY_AUTO_SYNC_MINUTES, 30L).coerceAtLeast(15L),
         )
+    }
+
+    private fun loadToken(): String {
+        val encrypted = prefs.getString(KEY_TOKEN_ENC, null)
+        if (encrypted != null) {
+            val token = TokenCipher.decrypt(encrypted)
+            if (token == null) {
+                // The keystore key is gone or invalidated, so this device has to pair again.
+                prefs.edit().remove(KEY_TOKEN_ENC).apply()
+                TokenCipher.reset()
+            }
+            return token.orEmpty()
+        }
+
+        // Older versions stored the token in plaintext. Encrypt it and drop the plaintext copy.
+        val legacy = prefs.getString(KEY_LEGACY_TOKEN, null)?.takeIf { it.isNotBlank() } ?: return ""
+        runCatching { TokenCipher.encrypt(legacy) }.onSuccess { sealed ->
+            prefs.edit()
+                .putString(KEY_TOKEN_ENC, sealed)
+                .remove(KEY_LEGACY_TOKEN)
+                .apply()
+        }
+        return legacy
     }
 
     fun savePairing(serverUrl: String, deviceName: String, token: String) {
         prefs.edit()
             .putString(KEY_SERVER, serverUrl.trim().trimEnd('/'))
             .putString(KEY_DEVICE_NAME, deviceName.trim())
-            .putString(KEY_TOKEN, token.trim())
+            .putString(KEY_TOKEN_ENC, TokenCipher.encrypt(token.trim()))
+            .remove(KEY_LEGACY_TOKEN)
             .apply()
     }
 
     fun clearPairing() {
         prefs.edit()
-            .remove(KEY_TOKEN)
+            .remove(KEY_TOKEN_ENC)
+            .remove(KEY_LEGACY_TOKEN)
             .remove(KEY_LAST_REPORT)
             .apply()
     }
@@ -50,13 +71,6 @@ class AppConfigStore(context: Context) {
     fun saveEmulators(emulators: List<ConfiguredEmulator>) {
         prefs.edit()
             .putString(KEY_EMULATORS, ModelJson.encodeConfiguredEmulators(emulators))
-            .apply()
-    }
-
-    fun saveAutoSync(enabled: Boolean, minutes: Long) {
-        prefs.edit()
-            .putBoolean(KEY_AUTO_SYNC, enabled)
-            .putLong(KEY_AUTO_SYNC_MINUTES, minutes.coerceAtLeast(15L))
             .apply()
     }
 
@@ -76,11 +90,10 @@ class AppConfigStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "crossaver_config"
         private const val KEY_SERVER = "server_url"
-        private const val KEY_TOKEN = "device_token"
+        private const val KEY_TOKEN_ENC = "device_token_enc"
+        private const val KEY_LEGACY_TOKEN = "device_token"
         private const val KEY_DEVICE_NAME = "device_name"
         private const val KEY_EMULATORS = "emulators_json"
-        private const val KEY_AUTO_SYNC = "auto_sync_enabled"
-        private const val KEY_AUTO_SYNC_MINUTES = "auto_sync_minutes"
         private const val KEY_LAST_REPORT = "last_sync_report"
     }
 }

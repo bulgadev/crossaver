@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bulgadev/crossaver/internal/client"
+	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/protocol"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
@@ -135,17 +136,14 @@ func (a *Agent) Pass(ctx context.Context) (results []Result, skipped []string, e
 	if len(a.Emulators) == 0 {
 		return nil, nil, ErrNoEmulators
 	}
-	list := a.processes
-	if list == nil {
-		list = runningProcesses
-	}
-	procs, err := list()
-	if err != nil {
-		return nil, nil, fmt.Errorf("agent: list processes: %w", err)
-	}
 	var errs []error
 	for _, e := range a.Emulators {
-		if isRunning(procs, e) {
+		// Look again for each emulator: one may start while another syncs.
+		open, err := a.running(e)
+		if err != nil {
+			return results, skipped, errors.Join(append(errs, err)...)
+		}
+		if open {
 			skipped = append(skipped, e.Name())
 			continue
 		}
@@ -156,6 +154,40 @@ func (a *Agent) Pass(ctx context.Context) (results []Result, skipped []string, e
 		}
 	}
 	return results, skipped, errors.Join(errs...)
+}
+
+func (a *Agent) running(e Emulator) (bool, error) {
+	list := a.processes
+	if list == nil {
+		list = runningProcesses
+	}
+	procs, err := list()
+	if err != nil {
+		return false, fmt.Errorf("agent: list processes: %w", err)
+	}
+	return isRunning(procs, e), nil
+}
+
+// errStarted fails a pull whose emulator opened after the pass checked it.
+var errStarted = errors.New("the emulator started during the sync; its save syncs after it closes")
+
+// closedSave checks once more that the emulator is closed right before a
+// pull writes, since syncing a save can take a while.
+type closedSave struct {
+	syncer.Save
+	a *Agent
+	e Emulator
+}
+
+func (s closedSave) Replace(m manifest.Manifest, fetch savefs.Fetcher) error {
+	open, err := s.a.running(s.e)
+	if err != nil {
+		return err
+	}
+	if open {
+		return errStarted
+	}
+	return s.Save.Replace(m, fetch)
 }
 
 func (a *Agent) syncEmulator(ctx context.Context, e Emulator) ([]Result, error) {
@@ -203,7 +235,7 @@ func (a *Agent) syncEmulator(ctx context.Context, e Emulator) ([]Result, error) 
 	var results []Result
 	seen := map[string]bool{}
 	sync := func(game, title, local string, save syncer.Save) {
-		out, err := a.Engine.Sync(ctx, syncer.Target{Game: game, Title: title, Profile: profileID(e, local), Save: withCache(save, a.cache)})
+		out, err := a.Engine.Sync(ctx, syncer.Target{Game: game, Title: title, Profile: profileID(e, local), Save: closedSave{withCache(save, a.cache), a, e}})
 		results = append(results, Result{Emulator: e.Name(), Game: game, Profile: local, Outcome: out, Err: err})
 		seen[game+"\x00"+local] = true
 	}

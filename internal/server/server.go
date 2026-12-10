@@ -37,17 +37,29 @@ type Config struct {
 	// Downloads is a folder of release files that /download offers from
 	// this server, ahead of GitHub's. Empty means GitHub's only.
 	Downloads string
+	// TrustProxy takes the client's IP, for rate limits, from the headers
+	// a reverse proxy sets (CF-Connecting-IP, X-Real-IP, X-Forwarded-For).
+	// Set it only behind a proxy that overwrites them; otherwise anyone
+	// can claim any IP.
+	TrustProxy bool
+	// AccountQuota is the most each account may store, in bytes, counting
+	// each distinct file once. 0 is no limit.
+	AccountQuota int64
 }
 
 // Handler returns the server's full HTTP handler: the device API, the
 // public API and the web panel.
 func Handler(cfg Config) http.Handler {
 	mux := http.NewServeMux()
-	api := &API{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log, Version: cfg.Version, BaseURL: cfg.BaseURL}
+	api := &API{
+		Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log, Version: cfg.Version, BaseURL: cfg.BaseURL,
+		Quota: cfg.AccountQuota, TrustProxy: cfg.TrustProxy,
+		pairings: newRateLimiter(pairingsPerIP, pairingWindow, maxTrackedKeys),
+	}
 	api.Register(mux)
-	public := &Public{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log}
+	public := &Public{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log, Quota: cfg.AccountQuota}
 	public.Register(mux)
-	webdav := &WebDAV{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log}
+	webdav := &WebDAV{Store: cfg.Store, Blobs: cfg.Blobs, Log: cfg.Log, Quota: cfg.AccountQuota}
 	webdav.Register(mux)
 	registerPanel(mux, cfg)
 	return logRequests(cfg.Log, mux)
