@@ -602,7 +602,7 @@ func collectProfiles(emulators []agent.Emulator) []protocol.Profile {
 				continue
 			}
 			seen[fullID] = true
-			l := strings.ToUpper(e.Name()[:1]) + e.Name()[1:]
+			l := agent.DisplayName(e.Name())
 			if label != "" {
 				l += " · " + label
 			}

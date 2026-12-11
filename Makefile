@@ -40,6 +40,7 @@ android:
 	docker build -t crossaver-android-build android
 	docker run --rm --network=host -e VERSION="$(VERSION)" -e HOST_UID=$$(id -u) -e HOST_GID=$$(id -g) \
 		-v crossaver-android-gradle:/root/.gradle \
+		-v crossaver-android-home:/root/.android \
 		-v crossaver-android-gocache:/root/.cache/go-build \
 		-v crossaver-android-gomod:/go/pkg/mod \
 		-v "$(CURDIR)":/src -w /src \

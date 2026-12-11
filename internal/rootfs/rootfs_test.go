@@ -102,16 +102,30 @@ func TestHelperStartsAgainAfterItStops(t *testing.T) {
 	if _, err := vfs.Stat(filepath.Join(root, disk)); err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
-	c.conn.Close() // the session ended under the client
-	c.mu.Unlock()
-	if _, err := vfs.Stat(filepath.Join(root, disk)); !errors.Is(err, errStopped) {
-		t.Fatalf("call on a stopped helper: %v", err)
+	stop := func() {
+		c.mu.Lock()
+		c.conn.Close() // the session ended under the client
+		c.mu.Unlock()
 	}
+
+	// A call that changes nothing goes to a new helper.
+	stop()
 	if _, err := vfs.Stat(filepath.Join(root, disk)); err != nil {
-		t.Fatalf("after restart: %v", err)
+		t.Fatalf("stat after the helper stopped: %v", err)
 	}
 	if *starts != 2 {
+		t.Fatalf("started %d times", *starts)
+	}
+
+	// One that changes something isn't repeated; the next call starts it.
+	stop()
+	if err := c.Mkdir(filepath.Join(disk, "new")); !errors.Is(err, errStopped) {
+		t.Fatalf("mkdir on a stopped helper: %v", err)
+	}
+	if err := c.Mkdir(filepath.Join(disk, "new")); err != nil {
+		t.Fatalf("after restart: %v", err)
+	}
+	if *starts != 3 {
 		t.Fatalf("started %d times", *starts)
 	}
 }

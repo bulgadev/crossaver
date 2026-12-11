@@ -89,7 +89,10 @@ installs it next to the app's native libraries, where su can run it.
 mounts that under `/crossaver-root`. Files the helper creates take the
 owner, permissions and SELinux label of the folder they're created in;
 without that, the emulator couldn't read a save root wrote. If the root
-manager ends the session, the next call starts the helper again.
+manager ends the session, or Android kills the helper while the app is
+in the background, the next call starts it again. A call that only reads
+is tried once more on the new helper; one that changes files isn't, since
+it may have happened.
 
 su may start the helper inside the app's mount namespace, where Android 11
 and later hide other apps' `/data/data` folders. The helper reads every
@@ -105,6 +108,11 @@ make android
 
 This builds `mobile/` into `android/app/libs/crossaver-core.aar` via `gomobile`
 and outputs `android/crossaver.apk`.
+
+Without a keystore, the APK is signed with the debug key in the
+`crossaver-android-home` Docker volume, made on the first build. Keep the
+volume: Android won't update an app signed with a different key, so a new
+key means uninstalling the app (and its settings) first.
 
 To sign a release APK with your own keystore, pass `ANDROID_KEYSTORE_PATH`,
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` to

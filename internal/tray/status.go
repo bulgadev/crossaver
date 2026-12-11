@@ -63,19 +63,10 @@ func summarize(st agent.Status, now time.Time) summary {
 	return summary{Text: "Up to date · " + synced(st.At, now)}
 }
 
-var displayNames = map[string]string{
-	"eden": "Eden", "citron": "Citron", "sudachi": "Sudachi", "yuzu": "yuzu",
-	"ryujinx": "Ryujinx", "cemu": "Cemu",
-}
-
 func emulatorNames(names []string) string {
 	out := make([]string, len(names))
 	for i, n := range names {
-		if d, ok := displayNames[n]; ok {
-			out[i] = d
-		} else {
-			out[i] = n
-		}
+		out[i] = agent.DisplayName(n)
 	}
 	return strings.Join(out, " and ")
 }

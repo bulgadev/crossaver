@@ -215,7 +215,7 @@ func (a *Agent) syncEmulator(ctx context.Context, e Emulator) ([]Result, error) 
 	}
 	var report []protocol.Profile
 	for id, label := range labels {
-		l := strings.ToUpper(e.Name()[:1]) + e.Name()[1:]
+		l := DisplayName(e.Name())
 		if label != "" {
 			l += " · " + label
 		}

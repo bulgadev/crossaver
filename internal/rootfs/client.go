@@ -133,12 +133,27 @@ func startPipe(cmd *exec.Cmd) (io.ReadWriteCloser, error) {
 // root manager said no) or its session ended.
 var errStopped = errors.New("root access was denied, or the root helper stopped")
 
-// call runs one call, starting the helper if it isn't running. A call cut
-// off half way isn't repeated, since it may have happened; the next call
-// starts the helper again.
+// call runs one call, starting the helper if it isn't running. If a
+// helper from an earlier call turns out to have stopped (Android may kill
+// it while the app is in the background), a call that changes nothing is
+// tried again with a new one. Other calls cut off half way aren't
+// repeated, since they may have happened; the next call starts the helper
+// again.
 func (c *Client) call(req request) (response, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	reused := c.conn != nil
+	res, err := c.try(req)
+	if errors.Is(err, errStopped) && reused && readOnly[req.Op] {
+		res, err = c.try(req)
+	}
+	return res, err
+}
+
+// readOnly are the calls safe to repeat.
+var readOnly = map[string]bool{"Stat": true, "ReadDir": true, "Open": true}
+
+func (c *Client) try(req request) (response, error) {
 	if c.conn == nil {
 		conn, err := c.Dial()
 		if err != nil {
