@@ -27,6 +27,15 @@ object CoreBridge {
             ModelJson.parseDiscovered(Mobile.discoverEmulatorsJSON(storageRoot))
         }
 
+    /** Whether the device is rooted. Doesn't ask the root manager. */
+    fun rootAvailable(): Boolean = Mobile.rootAvailable()
+
+    /** Looks in emulators' private folders with root. The root manager may ask first. */
+    suspend fun discoverRoot(): List<DiscoveredEmulator> =
+        withContext(Dispatchers.IO) {
+            ModelJson.parseDiscovered(Mobile.discoverRootJSON())
+        }
+
     suspend fun probeEmulator(type: String, path: String): ProbeResult =
         withContext(Dispatchers.IO) {
             val raw = Mobile.probeEmulator(type, path)

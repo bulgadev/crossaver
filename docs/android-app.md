@@ -14,7 +14,8 @@ AAR with `gomobile bind`.
 | Dolphin | GameCube & Wii | Dolphin in the folder picker's menu (use GCI Folder for GameCube) |
 | PPSSPP | PSP | Folder containing `PSP/SAVEDATA/` (or `SAVEDATA/` itself) |
 | Azahar, Citra, Lime3DS | Nintendo 3DS | User folder containing `sdmc/` |
-| NetherSX2, AetherSX2 | PlayStation 2 | User folder containing `memcards/` (Folder Memory Cards) |
+| NetherSX2, AetherSX2 | PlayStation 2 | User folder containing `memcards/` (with root, found by Auto-detect) |
+| Mupen64Plus FZ | Nintendo 64 | FZ's External game data location (or, with root, found by Auto-detect) |
 | RetroArch | Multi-system | Saves folder (or use RetroArch's built-in WebDAV Cloud Sync) |
 
 ## Setup on a phone or Android handheld
@@ -44,6 +45,10 @@ An emulator folder is stored one of two ways.
   and later, even with All Files Access. The app takes a lasting grant on
   the tree and drops it when the last emulator using it is removed.
 
+- **A root folder**, `root:/data/...`, found by **Auto-detect** on a rooted
+  device. For emulators that keep saves in private storage and share them
+  no other way, such as NetherSX2.
+
 All Files Access is only asked for when an enabled emulator uses a path.
 
 For a tree, the Go core (`mobile/storage.go`) mounts the URI under
@@ -66,6 +71,21 @@ works around:
 - A missing file reaches Go as an exception with the message `ENOENT`,
   which `mobile` turns into `fs.ErrNotExist`. If the grant was revoked,
   the error says to add the folder again.
+
+### Root
+
+On a rooted device, **Auto-detect** also looks in the private folders
+emulators use by default (`RootPaths` in `mobile/mobile.go`). The first
+time, the root manager asks to allow crossaver.
+
+Root folders are read by a helper, `cmd/crossaver-root`, built as a plain
+executable for each ABI and packaged as `libcrossaverroot.so`, so Android
+installs it next to the app's native libraries, where su can run it.
+`internal/rootfs` speaks to it over its stdin and stdout, and `mobile`
+mounts that under `/crossaver-root`. Files the helper creates take the
+owner, permissions and SELinux label of the folder they're created in;
+without that, the emulator couldn't read a save root wrote. If the root
+manager ends the session, the next call starts the helper again.
 
 ## Building
 

@@ -25,6 +25,7 @@ data class MainUiState(
     val config: AppConfig,
     val specs: List<EmulatorSpec> = emptyList(),
     val hasStorageAccess: Boolean = false,
+    val rootAvailable: Boolean = false,
     val pairing: PairStart? = null,
     val pairingBusy: Boolean = false,
     val pairingError: String? = null,
@@ -51,6 +52,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             config = store.load(),
             specs = runCatching { CoreBridge.supportedEmulators() }.getOrDefault(emptyList()),
             hasStorageAccess = StorageHelper.hasStorageAccess(application),
+            rootAvailable = runCatching { CoreBridge.rootAvailable() }.getOrDefault(false),
             lastReport = store.loadLastReport(),
         ),
     )
@@ -176,13 +178,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Finds emulator folders by path, and with root unless [silent], so the root manager only asks when the user tapped. */
     fun autoDiscoverEmulators(silent: Boolean = false) {
+        val st = _state.value
         viewModelScope.launch {
-            val found = runCatching { CoreBridge.discoverEmulators() }.getOrDefault(emptyList())
+            val byPath = if (st.hasStorageAccess) {
+                runCatching { CoreBridge.discoverEmulators() }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val byRoot = if (st.rootAvailable && !silent) {
+                runCatching { CoreBridge.discoverRoot() }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            // An emulator found both ways keeps its shared-storage folder.
+            val found = byPath + byRoot.filter { r -> byPath.none { it.type == r.type } }
             val existing = _state.value.config.emulators
             val existingKeys = existing.map { "${it.type}\u0000${it.path}" }.toSet()
             val added = found.filter { "${it.type}\u0000${it.path}" !in existingKeys }
-                .map { ConfiguredEmulator(type = it.type, path = it.path, enabled = true) }
+                .map {
+                    ConfiguredEmulator(
+                        type = it.type,
+                        path = it.path,
+                        enabled = true,
+                        label = it.path.removePrefix(ConfiguredEmulator.ROOT_PREFIX),
+                    )
+                }
 
             if (added.isNotEmpty()) {
                 val merged = existing + added

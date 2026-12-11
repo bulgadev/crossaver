@@ -1,0 +1,133 @@
+package rootfs
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/bulgadev/crossaver/internal/vfs"
+)
+
+type duplex struct {
+	io.Reader
+	io.WriteCloser
+}
+
+// inProcess starts a helper in this process, joined by pipes, and counts
+// how many times one started.
+func inProcess(starts *int) func() (io.ReadWriteCloser, error) {
+	return func() (io.ReadWriteCloser, error) {
+		*starts++
+		toSrv, fromCli := io.Pipe()
+		toCli, fromSrv := io.Pipe()
+		go func() {
+			Serve(duplex{toSrv, fromSrv})
+			fromSrv.Close()
+		}()
+		return duplex{toCli, fromCli}, nil
+	}
+}
+
+func mount(t *testing.T) (string, *Client, *int) {
+	t.Helper()
+	starts := 0
+	c := &Client{Dial: inProcess(&starts)}
+	root := "/crossaver-root-test"
+	vfs.Mount(root, c)
+	t.Cleanup(func() { vfs.Unmount(root); c.Close() })
+	return root, c, &starts
+}
+
+func TestFileCallsThroughTheHelper(t *testing.T) {
+	disk := t.TempDir()
+	root, _, _ := mount(t)
+	at := func(p ...string) string { return filepath.Join(append([]string{root, disk}, p...)...) }
+
+	if _, err := vfs.Stat(at("missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stat of a missing file: %v", err)
+	}
+	if err := vfs.MkdirAll(at("a", "b")); err != nil {
+		t.Fatal(err)
+	}
+	big := strings.Repeat("crossaver", maxChunk/4)
+	w, err := vfs.Create(at("a", "b", "save.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(w, big); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	got, err := vfs.ReadFile(at("a", "b", "save.bin"))
+	if err != nil || string(got) != big {
+		t.Fatalf("read back %d bytes, %v", len(got), err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(disk, "a", "b", "save.bin")); string(b) != big {
+		t.Fatal("not on disk")
+	}
+
+	// A rename replaces a folder at the target, as on other mounts.
+	if err := vfs.MkdirAll(at("a", "old", "x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := vfs.Rename(at("a", "b"), at("a", "old")); err != nil {
+		t.Fatal(err)
+	}
+	des, err := vfs.ReadDir(at("a"))
+	if err != nil || len(des) != 1 || des[0].Name() != "old" {
+		t.Fatalf("after rename: %v, %v", des, err)
+	}
+	if err := vfs.RemoveAll(at("a")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(disk, "a")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("a survived")
+	}
+}
+
+func TestHelperStartsAgainAfterItStops(t *testing.T) {
+	disk := t.TempDir()
+	root, c, starts := mount(t)
+	if _, err := vfs.Stat(filepath.Join(root, disk)); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.conn.Close() // the session ended under the client
+	c.mu.Unlock()
+	if _, err := vfs.Stat(filepath.Join(root, disk)); !errors.Is(err, errStopped) {
+		t.Fatalf("call on a stopped helper: %v", err)
+	}
+	if _, err := vfs.Stat(filepath.Join(root, disk)); err != nil {
+		t.Fatalf("after restart: %v", err)
+	}
+	if *starts != 2 {
+		t.Fatalf("started %d times", *starts)
+	}
+}
+
+func TestNewFilesTakeTheFoldersPermissions(t *testing.T) {
+	disk := t.TempDir()
+	os.Chmod(disk, 0o771)
+	f := &Files{handles: map[int64]*os.File{}}
+	h, err := f.Create(filepath.Join(disk, "new.sav"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close(h)
+	if err := f.Mkdir(filepath.Join(disk, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(filepath.Join(disk, "new.sav")); st.Mode().Perm() != 0o660 {
+		t.Fatalf("file mode %v", st.Mode())
+	}
+	if st, _ := os.Stat(filepath.Join(disk, "dir")); st.Mode().Perm() != 0o771 {
+		t.Fatalf("folder mode %v", st.Mode())
+	}
+}

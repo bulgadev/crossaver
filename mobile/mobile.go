@@ -14,7 +14,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -40,7 +39,9 @@ type emulatorSpec struct {
 	Name         string   `json:"name"`
 	Platform     string   `json:"platform"`
 	DefaultPaths []string `json:"default_paths"`
-	Hint         string   `json:"hint"`
+	// RootPaths are folders in private storage, found with root.
+	RootPaths []string `json:"-"`
+	Hint      string   `json:"hint"`
 }
 
 var supportedEmulators = []emulatorSpec{
@@ -48,7 +49,8 @@ var supportedEmulators = []emulatorSpec{
 		Type:         "eden",
 		Name:         "Eden",
 		Platform:     "Switch",
-		DefaultPaths: []string{"Eden", "eden", "Android/data/dev.eden.eden_emulator/files"},
+		DefaultPaths: []string{"Eden", "eden"},
+		RootPaths:    []string{"/data/media/0/Android/data/dev.eden.eden_emulator/files"},
 		Hint:         "In the folder picker's menu, pick Eden.",
 	},
 	{
@@ -98,6 +100,7 @@ var supportedEmulators = []emulatorSpec{
 		Name:         "Dolphin",
 		Platform:     "GameCube / Wii",
 		DefaultPaths: []string{"Dolphin", "dolphin-emu"},
+		RootPaths:    []string{"/data/media/0/Android/data/org.dolphinemu.dolphinemu/files"},
 		Hint:         "In the folder picker's menu, pick Dolphin. Use GCI Folder for GameCube saves.",
 	},
 	{
@@ -105,6 +108,7 @@ var supportedEmulators = []emulatorSpec{
 		Name:         "PPSSPP",
 		Platform:     "PSP",
 		DefaultPaths: []string{"PSP", "PPSSPP"},
+		RootPaths:    []string{"/data/media/0/Android/data/org.ppsspp.ppsspp/files"},
 		Hint:         "Pick PPSSPP's PSP folder (containing SAVEDATA/).",
 	},
 	{
@@ -133,14 +137,23 @@ var supportedEmulators = []emulatorSpec{
 		Name:         "NetherSX2",
 		Platform:     "PS2",
 		DefaultPaths: []string{"NetherSX2", "nethersx2"},
-		Hint:         "Pick NetherSX2's user folder (containing memcards/ with Folder Memory Cards).",
+		RootPaths:    []string{"/data/media/0/Android/data/xyz.aethersx2.android/files", "/data/media/0/NetherSX2"},
+		Hint:         "Pick NetherSX2's user folder (containing memcards/).",
 	},
 	{
 		Type:         "aethersx2",
 		Name:         "AetherSX2",
 		Platform:     "PS2",
 		DefaultPaths: []string{"AetherSX2", "aethersx2"},
-		Hint:         "Pick AetherSX2's user folder (containing memcards/ with Folder Memory Cards).",
+		Hint:         "Pick AetherSX2's user folder (containing memcards/).",
+	},
+	{
+		Type:         "mupen64plusfz",
+		Name:         "Mupen64Plus FZ",
+		Platform:     "N64",
+		DefaultPaths: []string{"mupen64plus"},
+		RootPaths:    []string{"/data/data/org.mupen64plusae.v3.fzurita/files"},
+		Hint:         "Pick the folder set in FZ under Settings, Data, External game data location.",
 	},
 	{
 		Type:         "retroarch",
@@ -171,37 +184,62 @@ func DiscoverEmulatorsJSON(storageRoot string) string {
 	if storageRoot == "" {
 		storageRoot = "/storage/emulated/0"
 	}
-	var out []discoveredEmulator
-	seen := map[string]bool{}
-	for _, spec := range supportedEmulators {
+	return discover(func(spec emulatorSpec) []string {
+		var out []string
 		for _, rel := range spec.DefaultPaths {
-			full := filepath.Join(storageRoot, filepath.FromSlash(rel))
-			st, err := os.Stat(full)
-			if err != nil || !st.IsDir() {
+			out = append(out, filepath.Join(storageRoot, filepath.FromSlash(rel)))
+		}
+		return out
+	})
+}
+
+// DiscoverRootJSON looks with root in the private folders emulators use by
+// default. The root manager may ask the user to allow crossaver first.
+func DiscoverRootJSON() string {
+	if !RootAvailable() {
+		return "[]"
+	}
+	return discover(func(spec emulatorSpec) []string {
+		var out []string
+		for _, p := range spec.RootPaths {
+			out = append(out, rootPrefix+p)
+		}
+		return out
+	})
+}
+
+// discover returns, for each emulator, the candidate folder with the most
+// saves, or the first that exists.
+func discover(candidates func(emulatorSpec) []string) string {
+	out := []discoveredEmulator{}
+	for _, spec := range supportedEmulators {
+		var best *discoveredEmulator
+		for _, folder := range candidates(spec) {
+			dir, err := resolve(folder)
+			if err != nil {
 				continue
 			}
-			key := spec.Type + "\x00" + full
-			if seen[key] {
+			if st, err := vfs.Stat(dir); err != nil || !st.IsDir() {
 				continue
 			}
-			seen[key] = true
-			em, err := agent.NewEmulator(spec.Type, full)
+			em, err := agent.NewEmulator(spec.Type, dir)
 			if err != nil {
 				continue
 			}
 			saves, _ := em.Saves()
-			out = append(out, discoveredEmulator{
-				Type:       spec.Type,
-				Name:       spec.Name,
-				Platform:   spec.Platform,
-				Path:       full,
-				SavesCount: len(saves),
-			})
-			break
+			if best == nil || len(saves) > best.SavesCount {
+				best = &discoveredEmulator{
+					Type:       spec.Type,
+					Name:       spec.Name,
+					Platform:   spec.Platform,
+					Path:       folder,
+					SavesCount: len(saves),
+				}
+			}
 		}
-	}
-	if out == nil {
-		out = []discoveredEmulator{}
+		if best != nil {
+			out = append(out, *best)
+		}
 	}
 	b, _ := json.Marshal(out)
 	return string(b)

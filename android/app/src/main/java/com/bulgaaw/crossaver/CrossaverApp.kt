@@ -9,5 +9,7 @@ class CrossaverApp : Application() {
         super.onCreate()
         // Emulator folders picked as document trees are read through this.
         Mobile.setStorage(TreeStorage(this))
+        // And folders in other apps' private storage through this, with su.
+        Mobile.setRootHelper(applicationInfo.nativeLibraryDir + "/libcrossaverroot.so")
     }
 }

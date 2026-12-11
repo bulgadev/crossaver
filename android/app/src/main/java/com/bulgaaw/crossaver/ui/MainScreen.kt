@@ -666,8 +666,8 @@ private fun EmulatorsTab(
                     Text("Add emulator")
                 }
                 OutlinedButton(
-                    // Auto-detect looks in shared storage by path.
-                    onClick = if (state.hasStorageAccess) onAutoDiscover else onRequestStorageAccess,
+                    // Auto-detect looks in shared storage by path, and in private storage with root.
+                    onClick = if (state.hasStorageAccess || state.rootAvailable) onAutoDiscover else onRequestStorageAccess,
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Default.Search, contentDescription = null)

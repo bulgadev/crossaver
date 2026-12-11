@@ -67,8 +67,11 @@ const treePrefix = "content://"
 const treeRoot = "/crossaver-tree"
 
 // resolve turns an emulator folder from the app's config into a path the
-// layouts can read. A tree URI is mounted first.
+// layouts can read. A tree URI or a root: folder is mounted first.
 func resolve(folder string) (string, error) {
+	if p, ok := strings.CutPrefix(folder, rootPrefix); ok {
+		return resolveRoot(p)
+	}
 	if !strings.HasPrefix(folder, treePrefix) {
 		return folder, nil
 	}

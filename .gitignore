@@ -10,6 +10,7 @@ console/**/build/
 android/.gradle/
 android/app/build/
 android/app/libs/crossaver-core*
+android/app/src/main/jniLibs/
 android/local.properties
 
 # local server data

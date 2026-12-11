@@ -1,7 +1,8 @@
 # Plan: reaching emulator saves on Android
 
-Status: step 1 is built and tested in Go and against a fake storage.
-It still needs a run on a real phone with Eden and Dolphin.
+Status: steps 1 and 5 are built and tested in Go, against a fake storage
+and an in-process root helper.
+Both still need a run on a real phone.
 
 ## The problem
 
@@ -107,12 +108,15 @@ Android 15+]**. Implement it as another backend of the step 1
 interface, using a Shizuku user service. Opt-in, behind an "Advanced"
 section.
 
-## Step 5: root (advanced)
+## Step 5: root (advanced, built early)
 
-The only way into `/data/data/<pkg>` for emulators with no provider.
-Another backend of the same interface, running file operations through
-`su`. Very few users need it, so it comes last. Watch file ownership
-and SELinux labels when writing into another app's private folder.
+Built ahead of steps 2 to 4, for NetherSX2 on a rooted phone. It's a Go
+helper run with su rather than file calls through `su` one at a time; see
+[android-app.md](../android-app.md#root). Still needs a run on a phone.
+
+The only way into `/data/data/<pkg>` for emulators with no provider. Files
+written into another app's folder take that folder's owner and SELinux
+label.
 
 ## Step 6 (in parallel): upstream DocumentsProviders
 

@@ -20,10 +20,17 @@ data class ConfiguredEmulator(
     val label: String = "",
 ) {
     val isTree: Boolean get() = path.startsWith("content://")
+
+    /** A folder in private storage, read with root ("root:/data/..."). */
+    val isRoot: Boolean get() = path.startsWith(ROOT_PREFIX)
+
+    companion object {
+        const val ROOT_PREFIX = "root:"
+    }
 }
 
 /** Whether a path-based emulator folder is enabled, which needs All Files Access. */
-fun List<ConfiguredEmulator>.needFileAccess(): Boolean = any { it.enabled && !it.isTree }
+fun List<ConfiguredEmulator>.needFileAccess(): Boolean = any { it.enabled && !it.isTree && !it.isRoot }
 
 data class DiscoveredEmulator(
     val type: String,

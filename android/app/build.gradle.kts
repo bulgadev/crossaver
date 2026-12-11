@@ -68,6 +68,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        // Extract native libraries to disk, so the root helper
+        // (libcrossaverroot.so) can be run with su.
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/libcrossaverroot.so"
+        }
     }
 }
 
