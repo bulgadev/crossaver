@@ -10,15 +10,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.bulgaaw.crossaver.ui.CrossaverTheme
 import com.bulgaaw.crossaver.ui.MainScreen
 import com.bulgaaw.crossaver.sync.SyncWorker
 import com.bulgaaw.crossaver.ui.MainViewModel
 import com.bulgaaw.crossaver.util.StorageHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
-    private var pendingFolderCallback: ((String) -> Unit)? = null
+    private var pendingFolderCallback: ((StorageHelper.Folder) -> Unit)? = null
 
     private val legacyStoragePerm = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -42,7 +46,9 @@ class MainActivity : ComponentActivity() {
         val cb = pendingFolderCallback
         pendingFolderCallback = null
         if (uri != null && cb != null) {
-            StorageHelper.treeUriToFilePath(uri)?.let(cb)
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) { StorageHelper.pickedFolder(this@MainActivity, uri) }?.let(cb)
+            }
         }
     }
 

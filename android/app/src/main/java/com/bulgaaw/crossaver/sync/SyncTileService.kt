@@ -5,6 +5,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import com.bulgaaw.crossaver.data.AppConfigStore
+import com.bulgaaw.crossaver.model.needFileAccess
 import com.bulgaaw.crossaver.util.StorageHelper
 
 /**
@@ -36,7 +37,7 @@ class SyncTileService : TileService() {
             Toast.makeText(this, "Open crossaver to link this device first.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (!StorageHelper.hasStorageAccess(this)) {
+        if (cfg.emulators.needFileAccess() && !StorageHelper.hasStorageAccess(this)) {
             Toast.makeText(this, "Grant file access in crossaver first.", Toast.LENGTH_SHORT).show()
             return
         }

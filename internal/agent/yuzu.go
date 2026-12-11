@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // Yuzu is the layout of Eden, Citron, Sudachi and yuzu, which share it.
@@ -75,7 +75,7 @@ const (
 // Profiles implements Emulator.
 func (y *Yuzu) Profiles() ([]Profile, error) {
 	p := filepath.Join(y.nand(), "system", "save", "8000000000000010", "su", "avators", "profiles.dat")
-	b, err := os.ReadFile(p)
+	b, err := vfs.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -257,7 +257,7 @@ func (y *Yuzu) SaveFor(game, profile string) (syncer.Save, bool, error) {
 }
 
 func readDirNames(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := vfs.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -274,6 +274,6 @@ func readDirNames(dir string) ([]string, error) {
 }
 
 func dirExists(p string) bool {
-	st, err := os.Stat(p)
+	st, err := vfs.Stat(p)
 	return err == nil && st.IsDir()
 }

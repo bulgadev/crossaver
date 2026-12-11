@@ -143,13 +143,14 @@ func TestFilesRollbackWhenARenameFails(t *testing.T) {
 
 	// a and b move in, then c (a new file) fails.
 	failAt := filepath.Join(root, "c.srm")
+	real := rename
 	rename = func(from, to string) error {
 		if to == failAt {
 			return errors.New("disk full")
 		}
-		return os.Rename(from, to)
+		return real(from, to)
 	}
-	t.Cleanup(func() { rename = os.Rename })
+	t.Cleanup(func() { rename = real })
 
 	want, _ := manifest.New([]manifest.Entry{
 		filesEntry("a.srm", "new a"), filesEntry("b.srm", "new b"), filesEntry("c.srm", "new c"),

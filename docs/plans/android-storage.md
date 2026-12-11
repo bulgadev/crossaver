@@ -1,6 +1,7 @@
 # Plan: reaching emulator saves on Android
 
-Status: proposed, not started.
+Status: step 1 is built and tested in Go and against a fake storage.
+It still needs a run on a real phone with Eden and Dolphin.
 
 ## The problem
 
@@ -35,9 +36,15 @@ the system file picker. When the user picks that entry, crossaver gets
 a persisted read/write grant to the private folder, with no root, no
 Shizuku and no All Files Access.
 
-## Step 1: a storage layer the Go engine doesn't own
+## Step 1: a storage layer the Go engine doesn't own (built)
 
 This is the foundation for everything below, and the bulk of the work.
+What shipped is described in
+[android-app.md](../android-app.md#how-the-app-reaches-folders). It
+differs from the plan below in two ways. Instead of an interface passed
+to every layout, `internal/vfs` mounts a tree under a virtual path. And
+All Files Access stays, but is only asked for when an emulator uses a
+path.
 
 Today `StorageHelper.treeUriToFilePath` turns a picked folder into a
 path, which only works for `com.android.externalstorage.documents`. A

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ import (
 	"github.com/bulgadev/crossaver/internal/client"
 	"github.com/bulgadev/crossaver/internal/protocol"
 	"github.com/bulgadev/crossaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // DefaultServer returns the hosted crossaver server URL.
@@ -47,28 +49,28 @@ var supportedEmulators = []emulatorSpec{
 		Name:         "Eden",
 		Platform:     "Switch",
 		DefaultPaths: []string{"Eden", "eden", "Android/data/dev.eden.eden_emulator/files"},
-		Hint:         "Pick Eden's user folder (the one containing nand/).",
+		Hint:         "In the folder picker's menu, pick Eden.",
 	},
 	{
 		Type:         "citron",
 		Name:         "Citron",
 		Platform:     "Switch",
 		DefaultPaths: []string{"Citron", "citron"},
-		Hint:         "Pick Citron's user folder (containing nand/).",
+		Hint:         "In the folder picker's menu, pick Citron, or pick its user folder (containing nand/).",
 	},
 	{
 		Type:         "sudachi",
 		Name:         "Sudachi",
 		Platform:     "Switch",
 		DefaultPaths: []string{"Sudachi", "sudachi"},
-		Hint:         "Pick Sudachi's user folder (containing nand/).",
+		Hint:         "In the folder picker's menu, pick Sudachi, or pick its user folder (containing nand/).",
 	},
 	{
 		Type:         "yuzu",
 		Name:         "yuzu",
 		Platform:     "Switch",
 		DefaultPaths: []string{"yuzu", "Yuzu"},
-		Hint:         "Pick yuzu's user folder (containing nand/).",
+		Hint:         "In the folder picker's menu, pick yuzu, or pick its user folder (containing nand/).",
 	},
 	{
 		Type:         "kenjinx",
@@ -96,7 +98,7 @@ var supportedEmulators = []emulatorSpec{
 		Name:         "Dolphin",
 		Platform:     "GameCube / Wii",
 		DefaultPaths: []string{"Dolphin", "dolphin-emu"},
-		Hint:         "Pick Dolphin's user folder (containing GC/ and Wii/). Use GCI Folder for GameCube saves.",
+		Hint:         "In the folder picker's menu, pick Dolphin. Use GCI Folder for GameCube saves.",
 	},
 	{
 		Type:         "ppsspp",
@@ -218,16 +220,24 @@ type probeProfile struct {
 	Label string `json:"label"`
 }
 
-// ProbeEmulator inspects an emulator folder and returns a JSON probe result.
+// ProbeEmulator inspects an emulator folder, a path or a document tree URI,
+// and returns a JSON probe result.
 func ProbeEmulator(emuType, path string) (string, error) {
-	st, err := os.Stat(path)
+	root, err := resolve(path)
+	if err != nil {
+		return "", err
+	}
+	st, err := vfs.Stat(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", errors.New("folder not found")
+	}
 	if err != nil {
 		return "", fmt.Errorf("folder not accessible: %w", err)
 	}
 	if !st.IsDir() {
-		return "", fmt.Errorf("%s is not a folder", path)
+		return "", errors.New("that's a file, not a folder")
 	}
-	em, err := agent.NewEmulator(emuType, path)
+	em, err := agent.NewEmulator(emuType, root)
 	if err != nil {
 		return "", err
 	}
@@ -381,7 +391,11 @@ func Sync(configJSON string) (string, error) {
 			report.Skipped = append(report.Skipped, entry.Type)
 			continue
 		}
-		em, err := agent.NewEmulator(entry.Type, entry.Path)
+		root, err := resolve(entry.Path)
+		var em agent.Emulator
+		if err == nil {
+			em, err = agent.NewEmulator(entry.Type, root)
+		}
 		if err != nil {
 			report.Failed++
 			report.Results = append(report.Results, syncItem{
@@ -390,9 +404,9 @@ func Sync(configJSON string) (string, error) {
 			})
 			continue
 		}
-		if st, err := os.Stat(entry.Path); err != nil || !st.IsDir() {
+		if st, err := vfs.Stat(root); err != nil || !st.IsDir() {
 			msg := "folder not found"
-			if err != nil {
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				msg = err.Error()
 			}
 			report.Failed++

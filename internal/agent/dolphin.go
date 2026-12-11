@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // Dolphin is the layout of the Dolphin GameCube and Wii emulator on PC and
@@ -74,7 +74,7 @@ func (d *Dolphin) gcSaves() ([]LocalSave, error) {
 		return nil, err
 	}
 	byGame := map[string][]string{}
-	err := filepath.WalkDir(root, func(path string, de fs.DirEntry, err error) error {
+	err := vfs.WalkDir(root, func(path string, de fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) && path == root {
 			return fs.SkipAll
 		}
@@ -197,7 +197,7 @@ func gcFiles(root, gid string, paths []string) *savefs.Files {
 			if id, _ := readGCIGameID(staged); id != gid {
 				return fmt.Errorf("dolphin: %s is not a save of gc:%s", filepath.Base(dst), gid)
 			}
-			if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
+			if _, err := vfs.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
 				if id, _ := readGCIGameID(dst); id != gid {
 					return fmt.Errorf("dolphin: %s belongs to another game", dst)
 				}
@@ -210,7 +210,7 @@ func gcFiles(root, gid string, paths []string) *savefs.Files {
 // readGCIGameID reads the 6-byte GameCube GameID (4-byte game code + 2-byte
 // maker code) from the start of a .gci file header.
 func readGCIGameID(path string) (string, bool) {
-	f, err := os.Open(path)
+	f, err := vfs.Open(path)
 	if err != nil {
 		return "", false
 	}

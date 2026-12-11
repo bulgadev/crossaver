@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"time"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // Fetcher returns the content of a blob. The sync engine's fetcher checks
@@ -71,7 +71,7 @@ func (c *HashCache) hash(p string) (string, int64, error) {
 	if c == nil {
 		return hashFile(p)
 	}
-	st, err := os.Stat(p)
+	st, err := vfs.Stat(p)
 	if err != nil {
 		return "", 0, err
 	}
@@ -103,7 +103,7 @@ func (d Dir) Manifest() (manifest.Manifest, error) {
 		if err := recoverSwap(root); err != nil {
 			return manifest.Manifest{}, err
 		}
-		err := filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+		err := vfs.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
 			if errors.Is(err, fs.ErrNotExist) && p == root {
 				return fs.SkipAll // area not created yet: no files
 			}
@@ -142,7 +142,7 @@ func (d Dir) Open(p string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(full)
+	return vfs.Open(full)
 }
 
 // Replace makes the save's content exactly m. Areas that m has no files
@@ -167,7 +167,7 @@ func (d Dir) Replace(m manifest.Manifest, fetch Fetcher) error {
 	staged := map[string]string{}
 	defer func() {
 		for _, dir := range staged {
-			os.RemoveAll(dir)
+			vfs.RemoveAll(dir)
 		}
 	}()
 	for area, root := range d.Areas {
@@ -177,15 +177,15 @@ func (d Dir) Replace(m manifest.Manifest, fetch Fetcher) error {
 		if len(byArea[area]) == 0 {
 			// Don't create a folder the emulator never made: some read an
 			// empty save folder as "this game has a save of this kind".
-			if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+			if _, err := vfs.Stat(root); errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
 		}
 		dir := root + newSuffix
-		if err := os.RemoveAll(dir); err != nil {
+		if err := vfs.RemoveAll(dir); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := vfs.MkdirAll(dir); err != nil {
 			return err
 		}
 		staged[area] = dir
@@ -275,7 +275,7 @@ func caseCollision(entries []manifest.Entry) error {
 }
 
 func writeFile(dst string, e manifest.Entry, fetch Fetcher) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := vfs.MkdirAll(filepath.Dir(dst)); err != nil {
 		return err
 	}
 	src, err := fetch(e.SHA256)
@@ -283,7 +283,7 @@ func writeFile(dst string, e manifest.Entry, fetch Fetcher) error {
 		return err
 	}
 	defer src.Close()
-	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := vfs.Create(dst)
 	if err != nil {
 		return err
 	}
@@ -305,22 +305,22 @@ func writeFile(dst string, e manifest.Entry, fetch Fetcher) error {
 // it.
 func swap(root, staged string) error {
 	old := root + oldSuffix
-	if err := os.RemoveAll(old); err != nil {
+	if err := vfs.RemoveAll(old); err != nil {
 		return err
 	}
 	hadRoot := true
-	if err := os.Rename(root, old); errors.Is(err, fs.ErrNotExist) {
+	if err := vfs.Rename(root, old); errors.Is(err, fs.ErrNotExist) {
 		hadRoot = false
 	} else if err != nil {
 		return err
 	}
-	if err := os.Rename(staged, root); err != nil {
+	if err := vfs.Rename(staged, root); err != nil {
 		if hadRoot {
-			os.Rename(old, root)
+			vfs.Rename(old, root)
 		}
 		return err
 	}
-	return os.RemoveAll(old)
+	return vfs.RemoveAll(old)
 }
 
 // recoverSwap repairs a swap that stopped half way:
@@ -330,20 +330,20 @@ func swap(root, staged string) error {
 //   - root.new present: a staging leftover; drop it.
 func recoverSwap(root string) error {
 	old := root + oldSuffix
-	if _, err := os.Stat(old); err == nil {
-		if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
-			if err := os.Rename(old, root); err != nil {
+	if _, err := vfs.Stat(old); err == nil {
+		if _, err := vfs.Stat(root); errors.Is(err, fs.ErrNotExist) {
+			if err := vfs.Rename(old, root); err != nil {
 				return err
 			}
-		} else if err := os.RemoveAll(old); err != nil {
+		} else if err := vfs.RemoveAll(old); err != nil {
 			return err
 		}
 	}
-	return os.RemoveAll(root + newSuffix)
+	return vfs.RemoveAll(root + newSuffix)
 }
 
 func hashFile(p string) (string, int64, error) {
-	f, err := os.Open(p)
+	f, err := vfs.Open(p)
 	if err != nil {
 		return "", 0, err
 	}

@@ -162,11 +162,15 @@ func TestMobilePairAndSyncEndToEnd(t *testing.T) {
 	}
 
 	// Device B starts empty, registers profile, binds it, then pulls Device A's save.
+	// Its folder is a document tree, as when the emulator shares it through
+	// a DocumentsProvider.
 	dirB := t.TempDir()
+	const treeB = "content://org.ppsspp.ppsspp.provider/tree/root"
+	useStorage(t, newFakeStorage(map[string]string{treeB: dirB}))
 	cfgB, _ := json.Marshal(syncConfig{
 		Server:    srv.URL,
 		Token:     tokB,
-		Emulators: []agent.EmulatorEntry{{Type: "ppsspp", Path: dirB}},
+		Emulators: []agent.EmulatorEntry{{Type: "ppsspp", Path: treeB}},
 	})
 	if _, err := Sync(string(cfgB)); err != nil {
 		t.Fatal(err)

@@ -13,9 +13,17 @@ data class EmulatorSpec(
 
 data class ConfiguredEmulator(
     val type: String,
+    /** A file path, or a document tree URI picked through the system file picker. */
     val path: String,
     val enabled: Boolean = true,
-)
+    /** How the folder is shown. Empty means show [path]. */
+    val label: String = "",
+) {
+    val isTree: Boolean get() = path.startsWith("content://")
+}
+
+/** Whether a path-based emulator folder is enabled, which needs All Files Access. */
+fun List<ConfiguredEmulator>.needFileAccess(): Boolean = any { it.enabled && !it.isTree }
 
 data class DiscoveredEmulator(
     val type: String,
@@ -235,7 +243,8 @@ object ModelJson {
                 JSONObject()
                     .put("type", e.type)
                     .put("path", e.path)
-                    .put("enabled", e.enabled),
+                    .put("enabled", e.enabled)
+                    .put("label", e.label),
             )
         }
         return arr.toString()
@@ -251,6 +260,7 @@ object ModelJson {
                     type = o.getString("type"),
                     path = o.getString("path"),
                     enabled = o.optBoolean("enabled", true),
+                    label = o.optString("label", ""),
                 )
             }
         } catch (_: Exception) {

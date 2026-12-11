@@ -11,6 +11,7 @@ import com.bulgaaw.crossaver.model.EmulatorSpec
 import com.bulgaaw.crossaver.model.PairStart
 import com.bulgaaw.crossaver.model.ProbeResult
 import com.bulgaaw.crossaver.model.SyncReport
+import com.bulgaaw.crossaver.model.needFileAccess
 import com.bulgaaw.crossaver.util.StorageHelper
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,7 +35,10 @@ data class MainUiState(
     val probeResult: ProbeResult? = null,
     val probeError: String? = null,
     val bannerMessage: String? = null,
-)
+) {
+    /** File access is missing for an emulator folder that needs it. */
+    val fileAccessMissing: Boolean get() = !hasStorageAccess && config.emulators.needFileAccess()
+}
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = AppConfigStore(application)
@@ -223,7 +227,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(probing = false, probeResult = null, probeError = null) }
     }
 
-    fun addEmulator(type: String, path: String) {
+    fun addEmulator(type: String, path: String, label: String) {
         val cleanPath = path.trim()
         if (cleanPath.isBlank()) return
         val current = _state.value.config.emulators
@@ -231,7 +235,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(bannerMessage = "That emulator folder is already configured.") }
             return
         }
-        val updated = current + ConfiguredEmulator(type = type, path = cleanPath, enabled = true)
+        val updated = current + ConfiguredEmulator(type = type, path = cleanPath, enabled = true, label = label)
         store.saveEmulators(updated)
         _state.update {
             it.copy(
@@ -254,7 +258,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeEmulator(index: Int) {
         val list = _state.value.config.emulators.toMutableList()
         if (index !in list.indices) return
-        list.removeAt(index)
+        val removed = list.removeAt(index)
+        if (removed.isTree && list.none { it.path == removed.path }) {
+            StorageHelper.releaseTree(getApplication(), removed.path)
+        }
         store.saveEmulators(list)
         _state.update { it.copy(config = store.load()) }
     }
@@ -263,7 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val st = _state.value
         if (st.syncing) return
         if (!st.config.isPaired) return
-        if (!st.hasStorageAccess) {
+        if (st.fileAccessMissing) {
             _state.update { it.copy(syncError = "Grant file access first so crossaver can read emulator folders.") }
             return
         }

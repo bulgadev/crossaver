@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // Ryujinx is the layout of Ryujinx (Ryubing) and its forks.
@@ -50,7 +50,7 @@ func (r *Ryujinx) Processes() []string {
 // Profiles implements Emulator. system/Profiles.json is written with a
 // snake_case naming policy (src/Ryujinx.Common/Utilities/JsonHelper.cs).
 func (r *Ryujinx) Profiles() ([]Profile, error) {
-	b, err := os.ReadFile(filepath.Join(r.Dir, "system", "Profiles.json"))
+	b, err := vfs.ReadFile(filepath.Join(r.Dir, "system", "Profiles.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -131,7 +131,7 @@ func parseSaveIndex(b []byte) ([]indexEntry, error) {
 }
 
 func (r *Ryujinx) index() ([]indexEntry, error) {
-	b, err := os.ReadFile(filepath.Join(r.Dir, "bis", "system", "save", "8000000000000000", "0", "imkvdb.arc"))
+	b, err := vfs.ReadFile(filepath.Join(r.Dir, "bis", "system", "save", "8000000000000000", "0", "imkvdb.arc"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

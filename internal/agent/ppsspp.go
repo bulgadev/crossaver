@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // PPSSPP is the layout of the PPSSPP PlayStation Portable emulator on PC and
@@ -98,7 +98,7 @@ func (p *PPSSPP) Saves() ([]LocalSave, error) {
 	if err := savefs.RecoverFiles(root); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(root)
+	entries, err := vfs.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -123,7 +123,7 @@ func (p *PPSSPP) Saves() ([]LocalSave, error) {
 		}
 		slotDir := filepath.Join(root, e.Name())
 		var files []string
-		err := filepath.WalkDir(slotDir, func(path string, de fs.DirEntry, err error) error {
+		err := vfs.WalkDir(slotDir, func(path string, de fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
@@ -221,7 +221,7 @@ func pspFiles(root, id string, paths []string) *savefs.Files {
 // readPSPSFOTitle extracts the UTF-8 TITLE string from a PSP PARAM.SFO file.
 // Returns "" on any error; it is display metadata only.
 func readPSPSFOTitle(path string) string {
-	b, err := os.ReadFile(path)
+	b, err := vfs.ReadFile(path)
 	if err != nil || len(b) < 20 {
 		return ""
 	}

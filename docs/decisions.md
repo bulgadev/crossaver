@@ -70,6 +70,17 @@ save, download it for another emulator, resolve a conflict, restore an
 old version ([transfer.md](transfer.md)). It's server-rendered with
 htmx, so there's no frontend build and pages stay fast on cheap phones.
 
+## Android folders through mounts, not a filesystem field
+
+Eden and Dolphin keep their data in app-private storage and share it
+through their own DocumentsProviders, which no file path reaches. Rather
+than give every layout and save a filesystem to carry around, the layouts
+and savefs call `internal/vfs`, which mirrors the `os` calls they use. A
+picked document tree is mounted under a virtual path, and the app serves
+it through the Storage Access Framework
+([android-app.md](android-app.md#how-the-app-reaches-folders)). On a PC
+nothing is mounted, so every call goes straight to `os`.
+
 ## No code signing for now
 
 Signing for macOS and Windows costs money every year. The downloads are

@@ -134,6 +134,7 @@ internal/blobstore/      content-addressed files
 internal/server/         HTTP API and web panel
 internal/client/         Go client for the API
 internal/savefs/         folder-backed and shared-folder saves with staged replace
+internal/vfs/            the file calls savefs and the layouts make, with mounts
 internal/syncer/         the Go sync engine
 internal/agent/          emulator layouts and the agent loop
 console/core/            the C++ sync engine, with native tests and cxs-core

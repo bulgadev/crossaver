@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf16"
@@ -14,6 +13,7 @@ import (
 	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // Cemu is the layout of the Cemu Wii U emulator, which copies the
@@ -72,7 +72,7 @@ func (c *Cemu) Profiles() ([]Profile, error) {
 // miiName reads MiiName from account.dat, a key=value text file where the
 // name is UTF-16BE in hex. Errors give an empty name; it's only a label.
 func miiName(path string) string {
-	f, err := os.Open(path)
+	f, err := vfs.Open(path)
 	if err != nil {
 		return ""
 	}
@@ -161,7 +161,7 @@ func (c *Cemu) SaveFor(game, profile string) (syncer.Save, bool, error) {
 var errNoEmulator = errors.New("agent: emulator folder not found")
 
 func requireDir(p string) error {
-	if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
+	if _, err := vfs.Stat(p); errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%w: %s", errNoEmulator, p)
 	} else if err != nil {
 		return err

@@ -78,6 +78,7 @@ import com.bulgaaw.crossaver.model.ConfiguredEmulator
 import com.bulgaaw.crossaver.model.EmulatorSpec
 import com.bulgaaw.crossaver.model.SyncItem
 import com.bulgaaw.crossaver.model.SyncReport
+import com.bulgaaw.crossaver.util.StorageHelper
 import java.text.DateFormat
 import java.util.Date
 
@@ -87,14 +88,14 @@ fun MainScreen(
     state: MainUiState,
     onRequestStorageAccess: () -> Unit,
     onOpenUrl: (String) -> Unit,
-    onPickFolder: (onPicked: (String) -> Unit) -> Unit,
+    onPickFolder: (onPicked: (StorageHelper.Folder) -> Unit) -> Unit,
     onStartPairing: (serverUrl: String, deviceName: String) -> Unit,
     onCancelPairing: () -> Unit,
     onSyncNow: () -> Unit,
     onAutoDiscover: () -> Unit,
     onProbeFolder: (type: String, path: String) -> Unit,
     onClearProbe: () -> Unit,
-    onAddEmulator: (type: String, path: String) -> Unit,
+    onAddEmulator: (type: String, path: String, label: String) -> Unit,
     onToggleEmulator: (index: Int, enabled: Boolean) -> Unit,
     onRemoveEmulator: (index: Int) -> Unit,
     onUnlinkDevice: () -> Unit,
@@ -207,14 +208,15 @@ fun MainScreen(
             probing = state.probing,
             probeResult = state.probeResult,
             probeError = state.probeError,
+            canUsePaths = state.hasStorageAccess,
             onPickFolder = onPickFolder,
             onProbeFolder = onProbeFolder,
             onDismiss = {
                 showAddDialog = false
                 onClearProbe()
             },
-            onConfirm = { type, path ->
-                onAddEmulator(type, path)
+            onConfirm = { type, path, label ->
+                onAddEmulator(type, path, label)
                 showAddDialog = false
             },
         )
@@ -239,7 +241,7 @@ private fun StoragePermissionCard(onRequestStorageAccess: () -> Unit) {
                 )
             }
             Text(
-                "crossaver needs All Files Access to read and write saves inside your emulator folders (Eden, Cemu, Dolphin, PPSSPP, Azahar, NetherSX2).",
+                "Emulator folders added by path need All Files Access.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF451A03),
             )
@@ -279,7 +281,7 @@ private fun PairingScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (!state.hasStorageAccess) {
+        if (state.fileAccessMissing) {
             StoragePermissionCard(onRequestStorageAccess)
         }
 
@@ -385,7 +387,7 @@ private fun SyncTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (!state.hasStorageAccess) {
+        if (state.fileAccessMissing) {
             item { StoragePermissionCard(onRequestStorageAccess) }
         }
 
@@ -422,7 +424,7 @@ private fun SyncTab(
 
                     Button(
                         onClick = onSyncNow,
-                        enabled = !state.syncing && state.hasStorageAccess && enabledCount > 0,
+                        enabled = !state.syncing && !state.fileAccessMissing && enabledCount > 0,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -646,7 +648,7 @@ private fun EmulatorsTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (!state.hasStorageAccess) {
+        if (state.fileAccessMissing) {
             item { StoragePermissionCard(onRequestStorageAccess) }
         }
 
@@ -664,8 +666,8 @@ private fun EmulatorsTab(
                     Text("Add emulator")
                 }
                 OutlinedButton(
-                    onClick = onAutoDiscover,
-                    enabled = state.hasStorageAccess,
+                    // Auto-detect looks in shared storage by path.
+                    onClick = if (state.hasStorageAccess) onAutoDiscover else onRequestStorageAccess,
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Default.Search, contentDescription = null)
@@ -690,11 +692,6 @@ private fun EmulatorsTab(
                         Text(
                             "Supports Eden, Citron, Sudachi, yuzu, Kenji-NX, Ryujinx, Cemu, Dolphin (GameCube/Wii), PPSSPP, Azahar/Citra (3DS), NetherSX2/AetherSX2 (PS2), and RetroArch.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            "Tip: On Android 11+, set a user data folder outside Android/data in your emulator settings so crossaver can reach it cleanly.",
-                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -735,9 +732,9 @@ private fun EmulatorCard(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    emulator.path,
+                    emulator.label.ifBlank { emulator.path },
                     style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = if (emulator.isTree) null else FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -758,18 +755,21 @@ private fun AddEmulatorDialog(
     probing: Boolean,
     probeResult: com.bulgaaw.crossaver.model.ProbeResult?,
     probeError: String?,
-    onPickFolder: (onPicked: (String) -> Unit) -> Unit,
+    canUsePaths: Boolean,
+    onPickFolder: (onPicked: (StorageHelper.Folder) -> Unit) -> Unit,
     onProbeFolder: (type: String, path: String) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (type: String, path: String) -> Unit,
+    onConfirm: (type: String, path: String, label: String) -> Unit,
 ) {
+    // Without All Files Access a typed path can't be read, so only suggest one with it.
+    fun suggestion(spec: EmulatorSpec?): String =
+        spec?.defaultPaths?.firstOrNull()?.takeIf { canUsePaths }?.let { "/storage/emulated/0/$it" } ?: ""
+
     var expanded by remember { mutableStateOf(false) }
     var selectedSpec by remember(specs) { mutableStateOf(specs.firstOrNull()) }
-    var path by remember {
-        mutableStateOf(
-            specs.firstOrNull()?.defaultPaths?.firstOrNull()?.let { "/storage/emulated/0/$it" } ?: "",
-        )
-    }
+    var path by remember { mutableStateOf(suggestion(specs.firstOrNull())) }
+    // A folder picked as a document tree shows by name and can't be edited as text.
+    var treeLabel by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -800,11 +800,9 @@ private fun AddEmulatorDialog(
                                 onClick = {
                                     selectedSpec = spec
                                     expanded = false
-                                    val suggestion = spec.defaultPaths.firstOrNull()?.let { "/storage/emulated/0/$it" } ?: ""
-                                    path = suggestion
-                                    if (suggestion.isNotBlank()) {
-                                        onProbeFolder(spec.type, suggestion)
-                                    }
+                                    path = suggestion(spec)
+                                    treeLabel = null
+                                    onProbeFolder(spec.type, path)
                                 },
                             )
                         }
@@ -820,8 +818,9 @@ private fun AddEmulatorDialog(
                 }
 
                 OutlinedTextField(
-                    value = path,
+                    value = treeLabel ?: path,
                     onValueChange = { path = it },
+                    readOnly = treeLabel != null,
                     label = { Text("User data folder") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -831,8 +830,9 @@ private fun AddEmulatorDialog(
                     OutlinedButton(
                         onClick = {
                             onPickFolder { picked ->
-                                path = picked
-                                selectedSpec?.let { onProbeFolder(it.type, picked) }
+                                path = picked.path
+                                treeLabel = picked.label.takeIf { picked.path.startsWith("content://") }
+                                selectedSpec?.let { onProbeFolder(it.type, picked.path) }
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -879,7 +879,7 @@ private fun AddEmulatorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { selectedSpec?.let { onConfirm(it.type, path) } },
+                onClick = { selectedSpec?.let { onConfirm(it.type, path, treeLabel.orEmpty()) } },
                 enabled = selectedSpec != null && path.isNotBlank(),
             ) {
                 Text("Add")

@@ -8,10 +8,10 @@ AAR with `gomobile bind`.
 
 | Emulator | Platform | What to pick |
 |---|---|---|
-| Eden, Citron, Sudachi, yuzu | Nintendo Switch | User folder containing `nand/` |
+| Eden, Citron, Sudachi, yuzu | Nintendo Switch | The emulator in the folder picker's menu, or the user folder containing `nand/` |
 | Kenji-NX, Ryujinx | Nintendo Switch | User folder containing `bis/` and `system/` |
 | Cemu | Wii U | Data folder containing `mlc01/` (or `mlc01/` itself) |
-| Dolphin | GameCube & Wii | User folder containing `GC/` (GCI Folder) and `Wii/` |
+| Dolphin | GameCube & Wii | Dolphin in the folder picker's menu (use GCI Folder for GameCube) |
 | PPSSPP | PSP | Folder containing `PSP/SAVEDATA/` (or `SAVEDATA/` itself) |
 | Azahar, Citra, Lime3DS | Nintendo 3DS | User folder containing `sdmc/` |
 | NetherSX2, AetherSX2 | PlayStation 2 | User folder containing `memcards/` (Folder Memory Cards) |
@@ -20,19 +20,52 @@ AAR with `gomobile bind`.
 ## Setup on a phone or Android handheld
 
 1. Install `crossaver.apk` from the downloads page or GitHub Releases.
-2. Grant **All Files Access** so crossaver can read and atomically replace saves
-   in your emulator folders.
-   - On Android 11+, configure each emulator to keep its user data folder
-     outside `Android/data/` (for example `/storage/emulated/0/Eden` or
-     `/storage/emulated/0/Dolphin`), where Android permits direct file access.
-3. Tap **Link device**. crossaver opens your server's `/link` page in a browser
+2. Tap **Link device**. crossaver opens your server's `/link` page in a browser
    tab; approve the code, then tap **Return to crossaver**.
-4. In the **Emulators** tab, tap **Auto-detect** or add each emulator folder
-   manually (with live profile and save detection).
-5. Tap **Sync now**. On the first sync, any newly discovered profile appears on
+3. In the **Emulators** tab, tap **Add emulator**, then **Browse**. For Eden
+   or Dolphin, open the picker's menu and pick the emulator itself. For the
+   others, pick the emulator's folder. **Auto-detect** finds folders in
+   shared storage, and asks for All Files Access first.
+4. Tap **Sync now**. On the first sync, any newly discovered profile appears on
    your server's **Devices** page; assign it to a player once, then sync again.
-6. Optional: add the **Sync saves** Quick Settings tile to sync in one tap right
+5. Optional: add the **Sync saves** Quick Settings tile to sync in one tap right
    after closing an emulator.
+
+## How the app reaches folders
+
+An emulator folder is stored one of two ways.
+
+- **A file path**, for a folder in shared storage picked while All Files
+  Access is granted, or typed in. The Go core reads it directly. Paths are
+  faster, and a pull swaps the save in with real renames.
+- **A document tree URI**, for anything else. That includes the folders
+  Eden and Dolphin share through their own DocumentsProviders: both keep
+  their data in app-private storage, which no path reaches on Android 11
+  and later, even with All Files Access. The app takes a lasting grant on
+  the tree and drops it when the last emulator using it is removed.
+
+All Files Access is only asked for when an enabled emulator uses a path.
+
+For a tree, the Go core (`mobile/storage.go`) mounts the URI under
+`/crossaver-tree/<hash>` with `internal/vfs`, so the layouts and savefs
+build paths as usual. Calls under the mount go to the app's `Storage`
+(`data/TreeStorage.kt`), which does them with `DocumentsContract`. What it
+works around:
+
+- SAF renames within one folder only. That's all savefs needs: a pull
+  stages the new save next to the old one and swaps names.
+- A provider renames onto an existing name by picking a new name
+  (Dolphin adds `.1`), so the target is deleted first, and every created
+  or renamed document's name is checked against the one asked for.
+- Eden's provider deletes only empty folders, so folders are deleted
+  depth-first.
+- A provider that can't rename gets a copy, then a delete. Eden, Dolphin
+  and shared storage all rename.
+- Document ids are found by listing each folder on the way and cached.
+  A stale id (the emulator deleted the file since) is looked up again.
+- A missing file reaches Go as an exception with the message `ENOENT`,
+  which `mobile` turns into `fs.ErrNotExist`. If the grant was revoked,
+  the error says to add the folder again.
 
 ## Building
 

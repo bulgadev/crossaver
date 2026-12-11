@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -13,6 +12,7 @@ import (
 	"github.com/bulgadev/crossaver/internal/manifest"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // PCSX2 is the layout for PlayStation 2 emulators supporting Folder Memory
@@ -84,7 +84,7 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 	if err := savefs.RecoverFiles(root); err != nil {
 		return nil, err
 	}
-	cards, err := os.ReadDir(root)
+	cards, err := vfs.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -98,7 +98,7 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 			continue
 		}
 		cardDir := filepath.Join(root, card.Name())
-		saveDirs, err := os.ReadDir(cardDir)
+		saveDirs, err := vfs.ReadDir(cardDir)
 		if err != nil {
 			return nil, err
 		}
@@ -111,7 +111,7 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 				continue
 			}
 			fullSaveDir := filepath.Join(cardDir, sd.Name())
-			err := filepath.WalkDir(fullSaveDir, func(path string, de fs.DirEntry, err error) error {
+			err := vfs.WalkDir(fullSaveDir, func(path string, de fs.DirEntry, err error) error {
 				if err != nil {
 					return err
 				}

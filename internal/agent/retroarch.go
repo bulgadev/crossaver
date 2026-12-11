@@ -14,6 +14,7 @@ import (
 	"github.com/bulgadev/crossaver/internal/retroarch"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // RetroArch is the optional PC-agent layout for RetroArch.
@@ -67,7 +68,7 @@ func (r *RetroArch) savesDir() string {
 	}
 	// If retroarch.cfg exists (even without saves/ created yet), saves/ is
 	// where RetroArch puts them once a game is saved or pulled.
-	if _, err := os.Stat(filepath.Join(r.Dir, "retroarch.cfg")); err == nil {
+	if _, err := vfs.Stat(filepath.Join(r.Dir, "retroarch.cfg")); err == nil {
 		return sub
 	}
 	// Otherwise, if the user pointed Dir directly at a saves folder, use it.
@@ -76,7 +77,7 @@ func (r *RetroArch) savesDir() string {
 
 // readRetroArchSaveDir parses savefile_directory from <dir>/retroarch.cfg.
 func readRetroArchSaveDir(dir string) (string, bool) {
-	f, err := os.Open(filepath.Join(dir, "retroarch.cfg"))
+	f, err := vfs.Open(filepath.Join(dir, "retroarch.cfg"))
 	if err != nil {
 		return "", false
 	}
@@ -139,7 +140,7 @@ func (r *RetroArch) Saves() ([]LocalSave, error) {
 		paths []string
 	}
 	byGame := map[string]*group{}
-	err := filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+	err := vfs.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) && p == root {
 			return fs.SkipAll
 		}

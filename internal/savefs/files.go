@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/vfs"
 )
 
 // Files is a save made of specific files inside a shared directory (such as
@@ -39,8 +39,8 @@ type Files struct {
 	Verify func(staged, dst string) error
 }
 
-// rename is os.Rename; tests swap it to fail part way through a commit.
-var rename = os.Rename
+// rename is vfs.Rename; tests swap it to fail part way through a commit.
+var rename = vfs.Rename
 
 // Manifest hashes every existing file listed in Paths.
 func (f *Files) Manifest() (manifest.Manifest, error) {
@@ -50,7 +50,7 @@ func (f *Files) Manifest() (manifest.Manifest, error) {
 		if err != nil {
 			return manifest.Manifest{}, err
 		}
-		st, err := os.Stat(full)
+		st, err := vfs.Stat(full)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -75,7 +75,7 @@ func (f *Files) Open(manifestPath string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(full)
+	return vfs.Open(full)
 }
 
 type stagedFile struct {
@@ -109,7 +109,7 @@ func (f *Files) Replace(m manifest.Manifest, fetch Fetcher) error {
 	}
 	defer func() {
 		for _, s := range plan {
-			os.Remove(s.tmp) // already moved in on success
+			vfs.Remove(s.tmp) // already moved in on success
 		}
 	}()
 
@@ -117,7 +117,7 @@ func (f *Files) Replace(m manifest.Manifest, fetch Fetcher) error {
 	// stay untouched.
 	for i, e := range entries {
 		s := plan[i]
-		if err := os.MkdirAll(filepath.Dir(s.dst), 0o755); err != nil {
+		if err := vfs.MkdirAll(filepath.Dir(s.dst)); err != nil {
 			return err
 		}
 		if err := writeStagedFile(s.tmp, e.SHA256, fetch); err != nil {
@@ -146,11 +146,11 @@ func (f *Files) Replace(m manifest.Manifest, fetch Fetcher) error {
 		if want[old] || err != nil || sameAsAny(full, plan) {
 			continue
 		}
-		os.Remove(full)
+		vfs.Remove(full)
 	}
 	for _, s := range plan {
 		if s.backup {
-			os.Remove(s.dst + oldSuffix)
+			vfs.Remove(s.dst + oldSuffix)
 		}
 	}
 
@@ -191,7 +191,7 @@ func undo(done []stagedFile) {
 		if s.backup {
 			rename(s.dst+oldSuffix, s.dst)
 		} else {
-			os.Remove(s.dst)
+			vfs.Remove(s.dst)
 		}
 	}
 }
@@ -203,7 +203,7 @@ func undo(done []stagedFile) {
 // thus leave some files new and some old; the next sync sees a save that
 // matches neither side and opens a conflict, and the server holds both.
 func RecoverFiles(root string) error {
-	return filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+	return vfs.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) && p == root {
 			return fs.SkipAll
 		}
@@ -212,13 +212,13 @@ func RecoverFiles(root string) error {
 		}
 		switch {
 		case strings.HasSuffix(p, newSuffix):
-			return os.Remove(p)
+			return vfs.Remove(p)
 		case strings.HasSuffix(p, oldSuffix):
 			orig := strings.TrimSuffix(p, oldSuffix)
-			if _, err := os.Lstat(orig); errors.Is(err, fs.ErrNotExist) {
-				return os.Rename(p, orig)
+			if _, err := vfs.Lstat(orig); errors.Is(err, fs.ErrNotExist) {
+				return vfs.Rename(p, orig)
 			}
-			return os.Remove(p)
+			return vfs.Remove(p)
 		}
 		return nil
 	})
@@ -234,7 +234,7 @@ func caseClash(root, dst string) error {
 	}
 	dir := root
 	for _, seg := range strings.Split(rel, string(filepath.Separator)) {
-		names, err := os.ReadDir(dir)
+		names, err := vfs.ReadDir(dir)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
@@ -247,9 +247,7 @@ func caseClash(root, dst string) error {
 			if n == seg || !strings.EqualFold(n, seg) {
 				continue
 			}
-			a, err1 := os.Stat(filepath.Join(dir, n))
-			b, err2 := os.Stat(next)
-			if err1 == nil && err2 == nil && os.SameFile(a, b) {
+			if vfs.SameFile(filepath.Join(dir, n), next) {
 				continue
 			}
 			return fmt.Errorf("savefs: the server has %s but this computer has %s; rename one so they match", next, filepath.Join(dir, n))
@@ -260,15 +258,8 @@ func caseClash(root, dst string) error {
 }
 
 func sameAsAny(p string, plan []stagedFile) bool {
-	a, err := os.Stat(p)
-	if err != nil {
-		return false
-	}
 	for _, s := range plan {
-		if s.dst == p {
-			return true
-		}
-		if b, err := os.Stat(s.dst); err == nil && os.SameFile(a, b) {
+		if s.dst == p || vfs.SameFile(p, s.dst) {
 			return true
 		}
 	}
@@ -293,7 +284,7 @@ func writeStagedFile(dst, hash string, fetch Fetcher) error {
 	}
 	defer rc.Close()
 
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	out, err := vfs.Create(dst)
 	if err != nil {
 		return err
 	}

@@ -23,6 +23,7 @@ import com.bulgaaw.crossaver.MainActivity
 import com.bulgaaw.crossaver.R
 import com.bulgaaw.crossaver.data.AppConfigStore
 import com.bulgaaw.crossaver.data.CoreBridge
+import com.bulgaaw.crossaver.model.needFileAccess
 import com.bulgaaw.crossaver.util.StorageHelper
 
 class SyncWorker(
@@ -43,7 +44,7 @@ class SyncWorker(
         if (!cfg.isPaired || cfg.emulators.none { it.enabled }) {
             return Result.success()
         }
-        if (!StorageHelper.hasStorageAccess(applicationContext)) {
+        if (cfg.emulators.needFileAccess() && !StorageHelper.hasStorageAccess(applicationContext)) {
             return Result.success()
         }
 
