@@ -175,13 +175,25 @@ memcards/<Card>.ps2                          account/<Card>.ps2 -> ps2:CARD-<CAR
 
 Folder Memory Cards (directories inside `memcards/`) sync per game: save
 folders containing a PS2 product serial (`SLUS-20312`, `SLES-53336`,
-`SLPS-25052`, etc.) are grouped by serial onto `ps2:<SERIAL>`.
+`SLPS-25052`, etc.) are grouped by serial onto `ps2:<SERIAL>`. The
+game's title comes from the `icon.sys` in its folder, the name the PS2
+browser shows.
 
 A single-file card, the default in all three, is an image of the whole
 card, so it syncs whole: `Mcd001.ps2` is `ps2:CARD-MCD001`. Devices that
 play from the same card name share one line, so playing different games
 on two of them between syncs is a conflict. A pull only writes a card file
 with the same id, directly in `memcards/`.
+
+The card's title names the games on it, such as `Mcd001 · SHADOW OF THE
+COLOSSUS, Persona 3 FES and 2 more`, so the panel says what the card
+holds. `internal/ps2mc` reads the card image's filesystem for this: the
+root folder's save folders and each one's `icon.sys` title (Shift-JIS,
+full-width letters folded), leaving out the console's own `B?DATA-SYSTEM`
+folders. A save without an `icon.sys` shows its serial. It follows Ross
+Ridge's [card format notes](https://www.ps2savetools.com/ps2memcardformat.html)
+and is tested against a card made by mymcplus. A card it can't read is
+`Memory card Mcd001`.
 
 NetherSX2 keeps its data in `Android/data/xyz.aethersx2.android/files`
 ([NetherSX2 FAQ](https://github.com/Trixarian/NetherSX2-patch)), which

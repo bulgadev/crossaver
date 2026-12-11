@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
+	"github.com/bulgadev/crossaver/internal/ps2mc"
 	"github.com/bulgadev/crossaver/internal/savefs"
 	"github.com/bulgadev/crossaver/internal/syncer"
 	"github.com/bulgadev/crossaver/internal/vfs"
@@ -96,6 +97,7 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 	}
 
 	byGame := map[string][]string{}
+	titles := map[string]string{}
 	var out []LocalSave
 	for _, card := range cards {
 		if strings.HasPrefix(card.Name(), ".") {
@@ -105,7 +107,7 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 			if id, ok := ps2CardID(card.Name()); ok && card.Type().IsRegular() {
 				out = append(out, LocalSave{
 					Game:    "ps2:" + id,
-					Title:   "Memory card " + strings.TrimSuffix(card.Name(), filepath.Ext(card.Name())),
+					Title:   cardTitle(filepath.Join(root, card.Name()), card),
 					Profile: pcsx2DefaultProfile,
 					Save:    ps2CardFile(root, id, []string{manifest.AreaAccount + "/" + card.Name()}),
 				})
@@ -126,6 +128,11 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 				continue
 			}
 			fullSaveDir := filepath.Join(cardDir, sd.Name())
+			if titles["ps2:"+serial] == "" {
+				if b, err := vfs.ReadFile(filepath.Join(fullSaveDir, "icon.sys")); err == nil {
+					titles["ps2:"+serial] = ps2mc.IconTitle(b)
+				}
+			}
 			err := vfs.WalkDir(fullSaveDir, func(path string, de fs.DirEntry, err error) error {
 				if err != nil {
 					return err
@@ -164,12 +171,62 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 		sort.Strings(paths)
 		out = append(out, LocalSave{
 			Game:    k,
+			Title:   titles[k],
 			Profile: pcsx2DefaultProfile,
 			Save:    ps2Files(root, strings.TrimPrefix(k, "ps2:"), paths),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Game < out[j].Game })
 	return out, nil
+}
+
+// cardTitle names a single-file card by the games saved on it, as in
+// "Mcd001 · SHADOW OF THE COLOSSUS, Persona 4 and 2 more". A card that is
+// empty or can't be read is "Memory card Mcd001".
+func cardTitle(path string, card fs.DirEntry) string {
+	stem := strings.TrimSuffix(card.Name(), filepath.Ext(card.Name()))
+	plain := "Memory card " + stem
+	if info, err := card.Info(); err != nil || info.Size() > 256<<20 {
+		return plain
+	}
+	b, err := vfs.ReadFile(path)
+	if err != nil {
+		return plain
+	}
+	saves, err := ps2mc.Read(b)
+	if err != nil {
+		return plain
+	}
+	var names []string
+	seen := map[string]bool{}
+	for _, s := range saves {
+		name := s.Title
+		if name == "" {
+			name, _ = ps2GameSerial(s.Dir)
+		}
+		if name != "" && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return plain
+	}
+	// Keep it short: the panel shows it in a table, and the server keeps
+	// 200 bytes.
+	title := stem + " · " + names[0]
+	shown := 1
+	for _, n := range names[1:] {
+		if shown == 3 || len(title)+len(n) > 120 {
+			break
+		}
+		title += ", " + n
+		shown++
+	}
+	if more := len(names) - shown; more > 0 {
+		title += fmt.Sprintf(" and %d more", more)
+	}
+	return title
 }
 
 // SaveFor implements Emulator.

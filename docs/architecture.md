@@ -137,6 +137,7 @@ internal/savefs/         folder-backed and shared-folder saves with staged repla
 internal/vfs/            the file calls savefs and the layouts make, with mounts
 internal/syncer/         the Go sync engine
 internal/agent/          emulator layouts and the agent loop
+internal/ps2mc/          reads which games are on a PS2 memory card image
 console/core/            the C++ sync engine, with native tests and cxs-core
 console/switch/          libnx homebrew app
 console/wiiu/            Aroma (WUPS) plugin
