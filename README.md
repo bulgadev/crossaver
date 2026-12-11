@@ -5,8 +5,8 @@ the Switch again. crossaver keeps one save history per game and per
 player, across real consoles and their emulators, on a server you run
 yourself.
 
-It works with the Nintendo Switch and Wii U and their emulators — Eden
-(and the other yuzu forks), Ryujinx and Cemu — as well as RetroArch
+It works with the Nintendo Switch and Wii U, their emulators Eden (and
+the other yuzu forks), Ryujinx and Cemu, and RetroArch
 (through its built-in WebDAV Cloud Sync by default, or optionally through
 the PC agent).
 

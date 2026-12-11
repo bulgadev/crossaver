@@ -369,7 +369,7 @@ func TestPublicPagesWording(t *testing.T) {
 		if m := colon.FindString(text); m != "" {
 			t.Errorf("%s: a colon in running text, near %q", name, m)
 		}
-		if i := strings.IndexAny(text, "—–‘’“”→"); i >= 0 {
+		if i := strings.IndexAny(text, "\u2014\u2013\u2018\u2019\u201c\u201d\u2192"); i >= 0 {
 			t.Errorf("%s: %q", name, text[i:min(len(text), i+20)])
 		}
 		if strings.Contains(text, " - ") {

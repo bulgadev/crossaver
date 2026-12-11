@@ -122,7 +122,7 @@ Source: `internal/retroarch/retroarch.go`.
 - Stripping the file extension produces the relative stem (e.g.
   `mGBA/Pokemon Emerald`), so companion files like `.srm` and `.rtc` share
   one game line.
-- The game ID is `retroarch:<32 uppercase hex>` — the first 16 bytes of
+- The game ID is `retroarch:<32 uppercase hex>`, the first 16 bytes of
   `SHA-256(lowercase(relStem))`, so case differences across Windows, macOS,
   Linux, Android, and iOS map to the same game.
 - Each save file is stored in the manifest at `account/<relpath>`.

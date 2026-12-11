@@ -3938,7 +3938,7 @@ func retroarchFormPage(name string, playerID int64, players []store.Player, prob
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 309, "<p class=\"crumbs\"><a href=\"/devices\">Devices</a></p><div class=\"pagehead\"><h1>Connect RetroArch</h1></div><section class=\"narrow-section\"><p>RetroArch syncs through its built-in Cloud Sync (WebDAV) — no extra app needed on PC, Steam Deck, Android, iOS, or Switch.</p><form method=\"post\" action=\"/devices/retroarch\" hx-boost=\"false\"><label for=\"name\">Device name</label> <input id=\"name\" name=\"name\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 309, "<p class=\"crumbs\"><a href=\"/devices\">Devices</a></p><div class=\"pagehead\"><h1>Connect RetroArch</h1></div><section class=\"narrow-section\"><p>RetroArch syncs through its built-in Cloud Sync (WebDAV), so no extra app needed on PC, Steam Deck, Android, iOS, or Switch.</p><form method=\"post\" action=\"/devices/retroarch\" hx-boost=\"false\"><label for=\"name\">Device name</label> <input id=\"name\" name=\"name\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -4073,7 +4073,7 @@ func retroarchCreatedPage(name, webdavURL, secret string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 320, "</h1></div><section class=\"narrow-section\"><p>Enter these in RetroArch under <strong>Settings → Saving → Cloud Sync</strong>. Copy the password now — it won't be shown again.</p><label>Cloud Sync Driver</label><p class=\"code-box token\">webdav</p><label>WebDAV URL</label><p class=\"code-box token\" id=\"webdav-url\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 320, "</h1></div><section class=\"narrow-section\"><p>Enter these in RetroArch under <strong>Settings → Saving → Cloud Sync</strong>. Copy the password now. It won't be shown again.</p><label>Cloud Sync Driver</label><p class=\"code-box token\">webdav</p><label>WebDAV URL</label><p class=\"code-box token\" id=\"webdav-url\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

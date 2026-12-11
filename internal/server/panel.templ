@@ -864,7 +864,7 @@ templ retroarchFormPage(name string, playerID int64, players []store.Player, pro
 			<h1>Connect RetroArch</h1>
 		</div>
 		<section class="narrow-section">
-			<p>RetroArch syncs through its built-in Cloud Sync (WebDAV) — no extra app needed on PC, Steam Deck, Android, iOS, or Switch.</p>
+			<p>RetroArch syncs through its built-in Cloud Sync (WebDAV), so no extra app needed on PC, Steam Deck, Android, iOS, or Switch.</p>
 			<form method="post" action="/devices/retroarch" hx-boost="false">
 				<label for="name">Device name</label>
 				<input id="name" name="name" value={ name } maxlength="64" placeholder="Steam Deck RetroArch" required autofocus/>
@@ -892,7 +892,7 @@ templ retroarchCreatedPage(name, webdavURL, secret string) {
 			<h1>{ name }</h1>
 		</div>
 		<section class="narrow-section">
-			<p>Enter these in RetroArch under <strong>Settings → Saving → Cloud Sync</strong>. Copy the password now — it won't be shown again.</p>
+			<p>Enter these in RetroArch under <strong>Settings → Saving → Cloud Sync</strong>. Copy the password now. It won't be shown again.</p>
 			<label>Cloud Sync Driver</label>
 			<p class="code-box token">webdav</p>
 			<label>WebDAV URL</label>

@@ -518,7 +518,7 @@ private fun SyncTab(
                             color = CrossaverWarn,
                         )
                         Text(
-                            "Both this device and another device played since the last sync. Nothing was overwritten — pick which save to keep in the web panel.",
+                            "Both this device and another device played since the last sync. Nothing was overwritten. Pick which save to keep in the web panel.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF451A03),
                         )
