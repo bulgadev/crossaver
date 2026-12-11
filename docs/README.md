@@ -40,6 +40,9 @@
 - [decisions.md](decisions.md): the choices that shape the code, and
   why.
 - [roadmap.md](roadmap.md): what isn't done yet.
+- [plans/android-storage.md](plans/android-storage.md): reaching
+  emulator saves in Android private storage (SAF and DocumentsProviders,
+  custom folders, Shizuku, root).
 - [design.md](design.md): the panel's words, colours, type and
   components. Read it before changing a panel screen.
 - [releasing.md](releasing.md): cutting a release, the packages, and
