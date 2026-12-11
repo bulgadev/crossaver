@@ -242,3 +242,15 @@ func TestRetroArchUploadsFollowTheSyncRule(t *testing.T) {
 		t.Fatalf("head after the read and upload: %+v, %d conflicts", head, open())
 	}
 }
+
+func TestValidateGameIDN64(t *testing.T) {
+	if err := ValidateGameID("n64:20B854B239203BAF6C961B850A4A51A2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateGameID("n64:20b854b239203baf6c961b850a4a51a2"); err == nil {
+		t.Fatal("lowercase n64 id accepted")
+	}
+	if err := ValidateGameID("ps2:CARD-MCD001"); err != nil {
+		t.Fatal(err)
+	}
+}

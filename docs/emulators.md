@@ -19,7 +19,8 @@ more: the save files themselves are byte-identical everywhere.
 | dolphin | Dolphin (GameCube GCI folders and Wii NAND) | `dolphin:default` |
 | ppsspp | PPSSPP | `ppsspp:default` |
 | azahar | Azahar, Citra, Lime3DS | `<flavor>:default` |
-| pcsx2 | NetherSX2, AetherSX2, PCSX2 (Folder Memory Cards) | `<flavor>:default` |
+| pcsx2 | NetherSX2, AetherSX2, PCSX2 | `<flavor>:default` |
+| mupen64plusfz | Mupen64Plus FZ (Android) | `mupen64plusfz:default` |
 | retroarch | RetroArch (opt-in; WebDAV is default) | `retroarch:default` |
 
 Profile ids carry the emulator's name, so Eden and Ryujinx on the same PC
@@ -169,10 +170,50 @@ all-zero IDs.
 memcards/<Card>.ps2/<SaveDir>/               account/<Card>.ps2/<SaveDir>/<file> -> ps2:<SERIAL>
 ```
 
-Supports Folder Memory Cards (directories inside `memcards/`). Save folders
-containing a PS2 product serial (`SLUS-20312`, `SLES-53336`, `SLPS-25052`,
-etc.) are grouped by serial onto `ps2:<SERIAL>`. Legacy single-file `.ps2`
-images are skipped.
+memcards/<Card>.ps2                          account/<Card>.ps2 -> ps2:CARD-<CARD>
+```
+
+Folder Memory Cards (directories inside `memcards/`) sync per game: save
+folders containing a PS2 product serial (`SLUS-20312`, `SLES-53336`,
+`SLPS-25052`, etc.) are grouped by serial onto `ps2:<SERIAL>`.
+
+A single-file card, the default in all three, is an image of the whole
+card, so it syncs whole: `Mcd001.ps2` is `ps2:CARD-MCD001`. Devices that
+play from the same card name share one line, so playing different games
+on two of them between syncs is a conflict. A pull only writes a card file
+with the same id, directly in `memcards/`.
+
+NetherSX2 keeps its data in `Android/data/xyz.aethersx2.android/files`
+([NetherSX2 FAQ](https://github.com/Trixarian/NetherSX2-patch)), which
+only root reaches on Android 11 and later. Builds patched to use
+`/storage/emulated/0/NetherSX2` don't need root.
+
+## Mupen64Plus FZ
+
+Source: mupen64plus-ae `GamePrefs.java` (`getGameDataPath`,
+`SRAM_DATA_DIR`), `AppData.java`, `CoreService.java`
+(`copyGameContentsFromSdCard`, `copyGameContentsToSdCard`).
+
+```
+GameData/<header> <country> <MD5>/SramData/   account/<file> -> n64:<MD5>
+GameData/<MD5>/SramData/                      (on storage that can't hold the long name)
+```
+
+`<MD5>` is the ROM's MD5 in uppercase hex. `SramData/` holds the in-game
+saves (`.eep`, `.sra`, `.fla`, `.mpk`); save states and screenshots sit
+beside it and don't sync.
+
+FZ keeps game data in its private files folder. With **Settings, Data,
+Game data storage location** set to External, it copies a game's folder
+in from **External game data location** when the game starts and back when
+it exits, so that folder, picked as a document tree, is the one to sync.
+With Internal storage, only root reaches it
+(`/data/data/org.mupen64plusae.v3.fzurita/files`).
+
+FZ names a new game's folder after the ROM header, which crossaver doesn't
+know, so a game has to start once on a device before it can take a save.
+The "flat" game data option, which puts every game's files in `GameData/`,
+isn't supported.
 
 ## RetroArch (opt-in)
 

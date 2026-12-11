@@ -97,6 +97,8 @@ func handlesGame(e Emulator, game string) bool {
 		return strings.HasPrefix(game, "gc:") || strings.HasPrefix(game, "wii:")
 	case "azahar", "citra", "lime3ds":
 		return strings.HasPrefix(game, "3ds:")
+	case "mupen64plusfz":
+		return strings.HasPrefix(game, "n64:")
 	case "pcsx2", "nethersx2", "aethersx2":
 		return strings.HasPrefix(game, "ps2:")
 	default:

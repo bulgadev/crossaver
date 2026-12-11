@@ -97,7 +97,7 @@ func ValidateGameID(id string) error {
 	}
 	hexOnly := true
 	switch platform {
-	case "switch", "wiiu", "wii", "3ds", "retroarch":
+	case "switch", "wiiu", "wii", "3ds", "retroarch", "n64":
 	case "gc", "psp", "ps2":
 		hexOnly = false
 	default:

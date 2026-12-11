@@ -2,10 +2,13 @@ package agent
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bulgadev/crossaver/internal/manifest"
@@ -213,7 +216,7 @@ func TestPCSX2NetherSX2Layout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A legacy single-file .ps2 image next to the folder card should be ignored.
+	// A single-file card next to the folder card syncs as a whole card.
 	mustWrite(t, filepath.Join(root, "memcards", "Mcd002.ps2"), []byte("legacy-image"))
 	mustWrite(t, filepath.Join(ffx1, "BASLUS-20312FFX00"), []byte("ffx-slot1"))
 	mustWrite(t, filepath.Join(ffx2, "BASLUS-20312FFX01"), []byte("ffx-slot2"))
@@ -224,13 +227,16 @@ func TestPCSX2NetherSX2Layout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saves) != 2 {
-		t.Fatalf("got %d saves, want 2: %+v", len(saves), saves)
+	if len(saves) != 3 {
+		t.Fatalf("got %d saves, want 3: %+v", len(saves), saves)
 	}
-	if saves[0].Game != "ps2:SLES-53336" || saves[1].Game != "ps2:SLUS-20312" {
-		t.Fatalf("games = %q, %q", saves[0].Game, saves[1].Game)
+	if saves[0].Game != "ps2:CARD-MCD002" || saves[1].Game != "ps2:SLES-53336" || saves[2].Game != "ps2:SLUS-20312" {
+		t.Fatalf("games = %q, %q, %q", saves[0].Game, saves[1].Game, saves[2].Game)
 	}
-	m, err := saves[1].Save.Manifest()
+	if m, err := saves[0].Save.Manifest(); err != nil || len(m.Entries()) != 1 || m.Entries()[0].Path != "account/Mcd002.ps2" {
+		t.Fatalf("card manifest = %+v, err = %v", m.Entries(), err)
+	}
+	m, err := saves[2].Save.Manifest()
 	if err != nil || len(m.Entries()) != 2 {
 		t.Fatalf("ps2:SLUS-20312 manifest = %+v, err = %v", m.Entries(), err)
 	}
@@ -352,5 +358,34 @@ func TestPPSSPPAndPCSX2PullsStayInTheirGame(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(ps2Root, "memcards", "Mcd001.ps2", "BESLES-53336MGS3", "save")); got != "other" {
 		t.Fatal("other PS2 game's save was touched")
+	}
+}
+
+// A single-file memory card pulls whole onto a device that doesn't have it,
+// and only under a name with the same card id.
+func TestPS2CardPull(t *testing.T) {
+	root := t.TempDir()
+	em := &PCSX2{Flavor: "nethersx2", Dir: root}
+	os.MkdirAll(filepath.Join(root, "memcards"), 0o755)
+
+	save, ok, err := em.SaveFor("ps2:CARD-MCD001", "default")
+	if err != nil || !ok {
+		t.Fatalf("SaveFor: ok=%v err=%v", ok, err)
+	}
+	body := "whole-card"
+	sum := sha256.Sum256([]byte(body))
+	fetch := func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(body)), nil }
+	for _, bad := range []string{"account/Mcd002.ps2", "account/sub/Mcd001.ps2", "account/Mcd001.bin"} {
+		m, _ := manifest.New([]manifest.Entry{{Path: bad, Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])}})
+		if err := save.Replace(m, fetch); err == nil {
+			t.Errorf("pulled %s into ps2:CARD-MCD001", bad)
+		}
+	}
+	m, _ := manifest.New([]manifest.Entry{{Path: "account/Mcd001.ps2", Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])}})
+	if err := save.Replace(m, fetch); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "memcards", "Mcd001.ps2")); string(got) != body {
+		t.Fatalf("card = %q", got)
 	}
 }

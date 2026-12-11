@@ -156,6 +156,8 @@ func newEmulator(typ, path string) (Emulator, error) {
 		return &PCSX2{Flavor: typ, Dir: path}, nil
 	case "retroarch":
 		return &RetroArch{Dir: path}, nil
+	case "mupen64plusfz":
+		return &Mupen64PlusFZ{Dir: path}, nil
 	default:
 		return nil, fmt.Errorf("agent: unknown emulator type %q", typ)
 	}

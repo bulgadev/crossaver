@@ -24,9 +24,12 @@ import (
 // serial (e.g. SLUS-20312) are grouped onto one line "ps2:SLUS-20312" with
 // manifest paths "account/<Card>.ps2/<SaveDir>/<file>".
 //
-// Single-file .ps2 memory card images are skipped because they pack many games
-// into one binary blob; users should switch their card to "Folder" in the
-// emulator's Memory Card settings.
+// A single-file card (<Card>.ps2, an image of the whole card, which is the
+// default) packs every game into one file, so it syncs as one line,
+// "ps2:CARD-<CARD>", where <CARD> is the file name without .ps2, uppercased.
+// Two devices that both play from Mcd001.ps2 share that line, and playing
+// different games on each between syncs is a conflict. Folder cards sync
+// per game and avoid that.
 type PCSX2 struct {
 	Flavor string // "pcsx2", "nethersx2" or "aethersx2"
 	Dir    string // emulator user folder holding memcards/ (or memcards/ directly)
@@ -93,8 +96,20 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 	}
 
 	byGame := map[string][]string{}
+	var out []LocalSave
 	for _, card := range cards {
-		if !card.IsDir() || strings.HasPrefix(card.Name(), ".") {
+		if strings.HasPrefix(card.Name(), ".") {
+			continue
+		}
+		if !card.IsDir() {
+			if id, ok := ps2CardID(card.Name()); ok && card.Type().IsRegular() {
+				out = append(out, LocalSave{
+					Game:    "ps2:" + id,
+					Title:   "Memory card " + strings.TrimSuffix(card.Name(), filepath.Ext(card.Name())),
+					Profile: pcsx2DefaultProfile,
+					Save:    ps2CardFile(root, id, []string{manifest.AreaAccount + "/" + card.Name()}),
+				})
+			}
 			continue
 		}
 		cardDir := filepath.Join(root, card.Name())
@@ -144,7 +159,6 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 	}
 	sort.Strings(keys)
 
-	out := make([]LocalSave, 0, len(keys))
 	for _, k := range keys {
 		paths := byGame[k]
 		sort.Strings(paths)
@@ -154,6 +168,7 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 			Save:    ps2Files(root, strings.TrimPrefix(k, "ps2:"), paths),
 		})
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Game < out[j].Game })
 	return out, nil
 }
 
@@ -166,10 +181,51 @@ func (p *PCSX2) SaveFor(game, profile string) (syncer.Save, bool, error) {
 	if !ok {
 		return nil, false, nil
 	}
+	if strings.HasPrefix(serial, ps2CardPrefix) {
+		return ps2CardFile(p.memcardsDir(), serial, nil), true, nil
+	}
 	if norm, valid := ps2GameSerial(serial); !valid || norm != serial {
 		return nil, false, nil
 	}
 	return ps2Files(p.memcardsDir(), serial, nil), true, nil
+}
+
+const ps2CardPrefix = "CARD-"
+
+// ps2CardID is the line id of a single-file card: "Mcd001.ps2" becomes
+// "CARD-MCD001". Characters a game id can't hold become "-".
+func ps2CardID(name string) (string, bool) {
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	if !strings.EqualFold(ext, ".ps2") || stem == "" || len(stem) > 64-len(ps2CardPrefix) {
+		return "", false
+	}
+	id := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z':
+			return r - 'a' + 'A'
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-':
+			return r
+		}
+		return '-'
+	}, stem)
+	return ps2CardPrefix + id, true
+}
+
+// ps2CardFile is a single-file card in memcards/. A pull may only write a
+// card file with the same id, directly in memcards/.
+func ps2CardFile(root, id string, paths []string) *savefs.Files {
+	return &savefs.Files{
+		Root:  root,
+		Paths: paths,
+		Allow: func(mp string) error {
+			name, ok := strings.CutPrefix(mp, manifest.AreaAccount+"/")
+			if got, valid := ps2CardID(name); !ok || strings.Contains(name, "/") || !valid || got != id {
+				return fmt.Errorf("pcsx2: %s is not the memory card ps2:%s", mp, id)
+			}
+			return nil
+		},
+	}
 }
 
 // ps2Files is one PS2 game's folders inside memcards/. A pull may only write
