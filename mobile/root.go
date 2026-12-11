@@ -22,6 +22,8 @@ var (
 	rootClient *rootfs.Client
 	// newRootClient starts the helper with su; tests swap it.
 	newRootClient = rootfs.NewClient
+	// hasSU reports whether su is there; tests swap it.
+	hasSU = func() bool { return rootfs.SU() != "" }
 )
 
 // SetRootHelper registers the root helper's path, the
@@ -38,7 +40,7 @@ func SetRootHelper(path string) {
 func RootAvailable() bool {
 	rootMu.Lock()
 	defer rootMu.Unlock()
-	return rootHelper != "" && rootfs.SU() != ""
+	return rootHelper != "" && hasSU()
 }
 
 func resolveRoot(p string) (string, error) {

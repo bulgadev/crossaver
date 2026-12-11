@@ -208,7 +208,8 @@ Game data storage location** set to External, it copies a game's folder
 in from **External game data location** when the game starts and back when
 it exits, so that folder, picked as a document tree, is the one to sync.
 With Internal storage, only root reaches it
-(`/data/data/org.mupen64plusae.v3.fzurita/files`).
+(`/data/data/org.mupen64plusae.v3.fzurita/files`, or `.fzurita.pro` for
+the paid build).
 
 FZ names a new game's folder after the ROM header, which crossaver doesn't
 know, so a game has to start once on a device before it can take a save.

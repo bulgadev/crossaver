@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
@@ -26,7 +25,6 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
@@ -660,19 +658,17 @@ private fun EmulatorsTab(
                 Button(
                     onClick = onOpenAddDialog,
                     modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add emulator")
+                    Text("Add emulator", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     // Auto-detect looks in shared storage by path, and in private storage with root.
                     onClick = if (state.hasStorageAccess || state.rootAvailable) onAutoDiscover else onRequestStorageAccess,
                     modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    Icon(Icons.Default.Search, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Auto-detect")
+                    Text("Auto-detect", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -690,7 +686,7 @@ private fun EmulatorsTab(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "Supports Eden, Citron, Sudachi, yuzu, Kenji-NX, Ryujinx, Cemu, Dolphin (GameCube/Wii), PPSSPP, Azahar/Citra (3DS), NetherSX2/AetherSX2 (PS2), and RetroArch.",
+                            "Supports Eden, Citron, Sudachi, yuzu, Kenji-NX, Ryujinx, Cemu, Dolphin (GameCube/Wii), PPSSPP, Azahar/Citra (3DS), NetherSX2/AetherSX2 (PS2), Mupen64Plus FZ (N64), and RetroArch.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

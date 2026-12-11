@@ -14,6 +14,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -39,7 +40,8 @@ type emulatorSpec struct {
 	Name         string   `json:"name"`
 	Platform     string   `json:"platform"`
 	DefaultPaths []string `json:"default_paths"`
-	// RootPaths are folders in private storage, found with root.
+	// RootPaths are folders in private storage, found with root. A "*" in
+	// one part of the path matches any name there, for app variants.
 	RootPaths []string `json:"-"`
 	Hint      string   `json:"hint"`
 }
@@ -137,7 +139,7 @@ var supportedEmulators = []emulatorSpec{
 		Name:         "NetherSX2",
 		Platform:     "PS2",
 		DefaultPaths: []string{"NetherSX2", "nethersx2"},
-		RootPaths:    []string{"/data/media/0/Android/data/xyz.aethersx2.android/files", "/data/media/0/NetherSX2"},
+		RootPaths:    []string{"/data/media/0/Android/data/xyz.aethersx2.*/files", "/data/media/0/NetherSX2"},
 		Hint:         "Pick NetherSX2's user folder (containing memcards/).",
 	},
 	{
@@ -152,7 +154,7 @@ var supportedEmulators = []emulatorSpec{
 		Name:         "Mupen64Plus FZ",
 		Platform:     "N64",
 		DefaultPaths: []string{"mupen64plus"},
-		RootPaths:    []string{"/data/data/org.mupen64plusae.v3.fzurita/files"},
+		RootPaths:    []string{"/data/data/org.mupen64plusae.v3.fzurita*/files"},
 		Hint:         "Pick the folder set in FZ under Settings, Data, External game data location.",
 	},
 	{
@@ -194,18 +196,55 @@ func DiscoverEmulatorsJSON(storageRoot string) string {
 }
 
 // DiscoverRootJSON looks with root in the private folders emulators use by
-// default. The root manager may ask the user to allow crossaver first.
-func DiscoverRootJSON() string {
+// default. The root manager may ask the user to allow crossaver first. It
+// fails when root was denied or the helper didn't start.
+func DiscoverRootJSON() (string, error) {
 	if !RootAvailable() {
-		return "[]"
+		return "[]", nil
+	}
+	top, err := resolveRoot("/")
+	if err != nil {
+		return "", err
+	}
+	if _, err := vfs.Stat(top); err != nil {
+		return "", err
 	}
 	return discover(func(spec emulatorSpec) []string {
 		var out []string
 		for _, p := range spec.RootPaths {
-			out = append(out, rootPrefix+p)
+			for _, m := range rootGlob(p) {
+				out = append(out, rootPrefix+m)
+			}
 		}
 		return out
-	})
+	}), nil
+}
+
+// rootGlob expands a "*" in a root path to the folders that match it.
+func rootGlob(p string) []string {
+	parts := strings.Split(p, "/")
+	for i, part := range parts {
+		if !strings.Contains(part, "*") {
+			continue
+		}
+		parent := strings.Join(parts[:i], "/")
+		dir, err := resolveRoot(parent)
+		if err != nil {
+			return nil
+		}
+		entries, err := vfs.ReadDir(dir)
+		if err != nil {
+			return nil
+		}
+		var out []string
+		for _, e := range entries {
+			if ok, _ := path.Match(part, e.Name()); ok && e.IsDir() {
+				out = append(out, rootGlob(strings.Join(append([]string{parent, e.Name()}, parts[i+1:]...), "/"))...)
+			}
+		}
+		return out
+	}
+	return []string{p}
 }
 
 // discover returns, for each emulator, the candidate folder with the most

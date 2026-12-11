@@ -16,5 +16,11 @@ func (stdio) Write(p []byte) (int, error) { return os.Stdout.Write(p) }
 func (stdio) Close() error                { return os.Stdin.Close() }
 
 func main() {
-	rootfs.Serve(stdio{})
+	// su may start the helper in the app's mount namespace, where Android
+	// hides other apps' /data/data folders. Init's root shows all of them.
+	base := ""
+	if _, err := os.Stat("/proc/1/root/data"); err == nil {
+		base = "/proc/1/root"
+	}
+	rootfs.Serve(stdio{}, base)
 }

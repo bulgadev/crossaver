@@ -63,6 +63,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update {
             it.copy(
                 hasStorageAccess = StorageHelper.hasStorageAccess(ctx),
+                rootAvailable = runCatching { CoreBridge.rootAvailable() }.getOrDefault(it.rootAvailable),
                 lastReport = store.loadLastReport() ?: it.lastReport,
             )
         }
@@ -187,8 +188,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 emptyList()
             }
+            var rootError: String? = null
             val byRoot = if (st.rootAvailable && !silent) {
-                runCatching { CoreBridge.discoverRoot() }.getOrDefault(emptyList())
+                runCatching { CoreBridge.discoverRoot() }
+                    .onFailure { e -> rootError = e.message?.replaceFirstChar { c -> c.uppercase() } }
+                    .getOrDefault(emptyList())
             } else {
                 emptyList()
             }
@@ -218,10 +222,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else if (!silent) {
                 _state.update {
                     it.copy(
-                        bannerMessage = if (found.isEmpty()) {
-                            "No default emulator folders found. Add one manually and pick its folder."
-                        } else {
-                            "All detected emulators are already added."
+                        bannerMessage = when {
+                            rootError != null -> rootError
+                            found.isNotEmpty() -> "All detected emulators are already added."
+                            st.rootAvailable -> "No emulator folders found."
+                            else -> "No emulator folders found. On a rooted phone, allow crossaver in your root manager first."
                         },
                     )
                 }

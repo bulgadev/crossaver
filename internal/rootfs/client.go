@@ -28,7 +28,8 @@ type Client struct {
 	dec  *gob.Decoder
 }
 
-// suPaths are where root solutions put su.
+// suPaths are where root solutions put su. KernelSU and APatch only show
+// it to apps already allowed in their manager.
 var suPaths = []string{"/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su", "/su/bin/su"}
 
 // SU returns the su binary, or "" on a device without root.
@@ -37,6 +38,9 @@ func SU() string {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
 			return p
 		}
+	}
+	if p, err := exec.LookPath("su"); err == nil {
+		return p
 	}
 	return ""
 }
@@ -57,7 +61,8 @@ func NewClient(helper string) *Client {
 type pipe struct {
 	io.Reader
 	io.WriteCloser
-	cmd *exec.Cmd
+	cmd    *exec.Cmd
+	stderr *tail
 }
 
 func (p *pipe) Close() error {
@@ -68,11 +73,48 @@ func (p *pipe) Close() error {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		p.cmd.Process.Kill()
+		<-done
 	}
 	return nil
 }
 
+// why says how the helper ended, from what su or the helper printed, once
+// Close has returned.
+func (p *pipe) why() string {
+	if msg := strings.TrimSpace(p.stderr.String()); msg != "" {
+		return msg
+	}
+	if st := p.cmd.ProcessState; st != nil && !st.Success() {
+		return st.String()
+	}
+	return ""
+}
+
+// tail keeps the last bytes written to it.
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *tail) Write(b []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, b...)
+	if len(t.buf) > 512 {
+		t.buf = t.buf[len(t.buf)-512:]
+	}
+	return len(b), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.buf)
+}
+
 func startPipe(cmd *exec.Cmd) (io.ReadWriteCloser, error) {
+	stderr := &tail{}
+	cmd.Stderr = stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -84,7 +126,7 @@ func startPipe(cmd *exec.Cmd) (io.ReadWriteCloser, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &pipe{Reader: out, WriteCloser: in, cmd: cmd}, nil
+	return &pipe{Reader: out, WriteCloser: in, cmd: cmd, stderr: stderr}, nil
 }
 
 // errStopped means the helper isn't answering: it never started (the
@@ -106,12 +148,10 @@ func (c *Client) call(req request) (response, error) {
 	}
 	var res response
 	if err := c.enc.Encode(&req); err != nil {
-		c.stop()
-		return res, errStopped
+		return res, c.stopped()
 	}
 	if err := c.dec.Decode(&res); err != nil {
-		c.stop()
-		return res, errStopped
+		return res, c.stopped()
 	}
 	switch res.Err {
 	case "":
@@ -121,6 +161,18 @@ func (c *Client) call(req request) (response, error) {
 	default:
 		return res, errors.New(res.Err)
 	}
+}
+
+// stopped stops the helper after a broken call and says why it ended.
+func (c *Client) stopped() error {
+	conn := c.conn
+	c.stop()
+	if p, ok := conn.(interface{ why() string }); ok {
+		if why := p.why(); why != "" {
+			return fmt.Errorf("%w (%s)", errStopped, why)
+		}
+	}
+	return errStopped
 }
 
 func (c *Client) stop() {

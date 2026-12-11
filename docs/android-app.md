@@ -75,8 +75,12 @@ works around:
 ### Root
 
 On a rooted device, **Auto-detect** also looks in the private folders
-emulators use by default (`RootPaths` in `mobile/mobile.go`). The first
-time, the root manager asks to allow crossaver.
+emulators use by default (`RootPaths` in `mobile/mobile.go`; a `*` matches
+app variants such as Mupen64Plus FZ Pro). With Magisk, the root manager
+asks to allow crossaver the first time. KernelSU and APatch hide su from
+apps they haven't allowed, so there crossaver has to be allowed in the
+manager first; the app checks again when it comes back to the front. If
+root is denied or the helper fails, the banner shows su's error.
 
 Root folders are read by a helper, `cmd/crossaver-root`, built as a plain
 executable for each ABI and packaged as `libcrossaverroot.so`, so Android
@@ -86,6 +90,10 @@ mounts that under `/crossaver-root`. Files the helper creates take the
 owner, permissions and SELinux label of the folder they're created in;
 without that, the emulator couldn't read a save root wrote. If the root
 manager ends the session, the next call starts the helper again.
+
+su may start the helper inside the app's mount namespace, where Android 11
+and later hide other apps' `/data/data` folders. The helper reads every
+path under `/proc/1/root`, init's view of storage, when it can.
 
 ## Building
 

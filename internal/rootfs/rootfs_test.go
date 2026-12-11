@@ -20,12 +20,16 @@ type duplex struct {
 // inProcess starts a helper in this process, joined by pipes, and counts
 // how many times one started.
 func inProcess(starts *int) func() (io.ReadWriteCloser, error) {
+	return inProcessAt(starts, "")
+}
+
+func inProcessAt(starts *int, base string) func() (io.ReadWriteCloser, error) {
 	return func() (io.ReadWriteCloser, error) {
 		*starts++
 		toSrv, fromCli := io.Pipe()
 		toCli, fromSrv := io.Pipe()
 		go func() {
-			Serve(duplex{toSrv, fromSrv})
+			Serve(duplex{toSrv, fromSrv}, base)
 			fromSrv.Close()
 		}()
 		return duplex{toCli, fromCli}, nil
@@ -129,5 +133,33 @@ func TestNewFilesTakeTheFoldersPermissions(t *testing.T) {
 	}
 	if st, _ := os.Stat(filepath.Join(disk, "dir")); st.Mode().Perm() != 0o771 {
 		t.Fatalf("folder mode %v", st.Mode())
+	}
+}
+
+// The helper reads every path under its base, as it does under /proc/1/root
+// on a phone.
+func TestBase(t *testing.T) {
+	base := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(base, "data", "data", "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	starts := 0
+	c := &Client{Dial: inProcessAt(&starts, base)}
+	root := "/crossaver-root-base-test"
+	vfs.Mount(root, c)
+	t.Cleanup(func() { vfs.Unmount(root); c.Close() })
+
+	w, err := vfs.Create(root + "/data/data/app/save.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(w, "save")
+	w.Close()
+	if b, err := os.ReadFile(filepath.Join(base, "data", "data", "app", "save.bin")); err != nil || string(b) != "save" {
+		t.Fatalf("got %q, %v", b, err)
+	}
+	// ".." stops at the base.
+	if _, err := c.Stat("/../../data"); err != nil {
+		t.Fatalf("stat above the base: %v", err)
 	}
 }

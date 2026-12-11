@@ -51,16 +51,23 @@ type response struct {
 	Data   []byte
 }
 
-// Files is the helper's side. Its methods take absolute paths.
+// Files is the helper's side. Its methods take absolute paths, read under
+// Base.
 type Files struct {
+	// Base is prefixed to every path. The helper sets it to /proc/1/root so
+	// it sees the device's full storage: su may start it inside the app's
+	// mount namespace, where Android hides other apps' /data/data folders.
+	Base string
+
 	mu      sync.Mutex
 	next    int64
 	handles map[int64]*os.File
 }
 
-// Serve answers calls on conn until it closes. Calls are answered in order.
-func Serve(conn io.ReadWriter) {
-	f := &Files{handles: map[int64]*os.File{}}
+// Serve answers calls on conn until it closes, reading paths under base.
+// Calls are answered in order.
+func Serve(conn io.ReadWriter, base string) {
+	f := &Files{Base: base, handles: map[int64]*os.File{}}
 	dec, enc := gob.NewDecoder(conn), gob.NewEncoder(conn)
 	for {
 		var req request
@@ -115,11 +122,11 @@ func wrap(err error) error {
 	return err
 }
 
-func clean(p string) (string, error) {
+func (f *Files) clean(p string) (string, error) {
 	if !filepath.IsAbs(p) {
 		return "", errors.New("rootfs: path must be absolute")
 	}
-	return filepath.Clean(p), nil
+	return f.Base + filepath.Clean(p), nil
 }
 
 func info(st fs.FileInfo) Info {
@@ -127,7 +134,7 @@ func info(st fs.FileInfo) Info {
 }
 
 func (f *Files) Stat(p string) (Info, error) {
-	p, err := clean(p)
+	p, err := f.clean(p)
 	if err != nil {
 		return Info{}, err
 	}
@@ -139,7 +146,7 @@ func (f *Files) Stat(p string) (Info, error) {
 }
 
 func (f *Files) ReadDir(p string) ([]Info, error) {
-	p, err := clean(p)
+	p, err := f.clean(p)
 	if err != nil {
 		return nil, err
 	}
@@ -161,10 +168,16 @@ func (f *Files) ReadDir(p string) ([]Info, error) {
 	return list, nil
 }
 
-func (f *Files) open(p string, flag int, fresh bool) (int64, error) {
-	p, err := clean(p)
+// open opens p. A file it creates takes its folder's owner and label.
+func (f *Files) open(p string, flag int) (int64, error) {
+	p, err := f.clean(p)
 	if err != nil {
 		return 0, err
+	}
+	fresh := false
+	if flag&os.O_CREATE != 0 {
+		_, statErr := os.Lstat(p)
+		fresh = errors.Is(statErr, fs.ErrNotExist)
 	}
 	file, err := os.OpenFile(p, flag, 0o600)
 	if err != nil {
@@ -184,14 +197,13 @@ func (f *Files) open(p string, flag int, fresh bool) (int64, error) {
 }
 
 func (f *Files) Open(p string) (int64, error) {
-	return f.open(p, os.O_RDONLY, false)
+	return f.open(p, os.O_RDONLY)
 }
 
 // Create creates or truncates a file. A new one takes its folder's owner
 // and label.
 func (f *Files) Create(p string) (int64, error) {
-	_, statErr := os.Lstat(p)
-	return f.open(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, errors.Is(statErr, fs.ErrNotExist))
+	return f.open(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 }
 
 func (f *Files) file(h int64) (*os.File, error) {
@@ -247,7 +259,7 @@ func (f *Files) Close(h int64) error {
 }
 
 func (f *Files) Mkdir(p string) error {
-	p, err := clean(p)
+	p, err := f.clean(p)
 	if err != nil {
 		return err
 	}
@@ -259,7 +271,7 @@ func (f *Files) Mkdir(p string) error {
 
 // Remove deletes a file, or a folder with everything in it.
 func (f *Files) Remove(p string) error {
-	p, err := clean(p)
+	p, err := f.clean(p)
 	if err != nil {
 		return err
 	}
@@ -271,11 +283,11 @@ func (f *Files) Remove(p string) error {
 
 // Rename replaces what's at to, a folder included, as vfs mounts do.
 func (f *Files) Rename(from, to string) error {
-	from, err := clean(from)
+	from, err := f.clean(from)
 	if err != nil {
 		return err
 	}
-	to, err = clean(to)
+	to, err = f.clean(to)
 	if err != nil {
 		return err
 	}
