@@ -287,3 +287,53 @@ func TestFilesAllowAndVerify(t *testing.T) {
 		t.Errorf("leftovers: %v", l)
 	}
 }
+
+// A pull leaves a file that already matches alone: it isn't downloaded or
+// rewritten, so pulling a save the device already has costs nothing.
+func TestFilesPullSkipsIdenticalFiles(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "cards")
+	os.MkdirAll(dir, 0o755)
+	same := filepath.Join(dir, "Mcd001.ps2")
+	changed := filepath.Join(dir, "Mcd002.ps2")
+	os.WriteFile(same, []byte("card one"), 0o644)
+	os.WriteFile(changed, []byte("card two, old"), 0o644)
+	before, _ := os.Stat(same)
+
+	blobs := map[string]string{}
+	entry := func(p, body string) manifest.Entry {
+		sum := sha256.Sum256([]byte(body))
+		h := hex.EncodeToString(sum[:])
+		blobs[h] = body
+		return manifest.Entry{Path: p, Size: int64(len(body)), SHA256: h}
+	}
+	m, err := manifest.New([]manifest.Entry{
+		entry("account/cards/Mcd001.ps2", "card one"),
+		entry("account/cards/Mcd002.ps2", "card two, new"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fetched []string
+	fetch := func(h string) (io.ReadCloser, error) {
+		fetched = append(fetched, blobs[h])
+		return io.NopCloser(strings.NewReader(blobs[h])), nil
+	}
+	f := &Files{Root: root}
+	if err := f.Replace(m, fetch); err != nil {
+		t.Fatal(err)
+	}
+	if len(fetched) != 1 || fetched[0] != "card two, new" {
+		t.Fatalf("fetched %q", fetched)
+	}
+	after, _ := os.Stat(same)
+	if !os.SameFile(before, after) {
+		t.Fatal("the identical file was rewritten")
+	}
+	if b, _ := os.ReadFile(changed); string(b) != "card two, new" {
+		t.Fatalf("changed file = %q", b)
+	}
+	if len(f.Paths) != 2 {
+		t.Fatalf("paths = %v", f.Paths)
+	}
+}

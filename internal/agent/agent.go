@@ -270,10 +270,25 @@ func (a *Agent) syncEmulator(ctx context.Context, e Emulator) ([]Result, error) 
 					Err: errors.New("not on disk yet; start the game once in the emulator, then sync again")})
 				continue
 			}
+			if p, ok := save.(Placeholder); ok {
+				if m, err := p.Manifest(); err != nil || l.Head == nil || m.Hash() != l.Head.ContentHash {
+					save = p.Empty()
+				}
+			}
 			sync(l.Game, l.Title, local, save)
 		}
 	}
 	return results, nil
+}
+
+// Placeholder is a save SaveFor finds on disk that holds nothing, such as
+// a memory card never formatted. If it's exactly the server's copy, it
+// syncs as it is, so nothing changes; otherwise it counts as no save, and
+// the server's copy is pulled over it rather than conflicting with it.
+type Placeholder interface {
+	syncer.Save
+	// Empty is the same save with nothing in it.
+	Empty() syncer.Save
 }
 
 // Run syncs until ctx ends, logging what changed. It makes a pass every

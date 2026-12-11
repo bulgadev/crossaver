@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -105,9 +106,15 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 		}
 		if !card.IsDir() {
 			if id, ok := ps2CardID(card.Name()); ok && card.Type().IsRegular() {
+				title, blank := readCard(filepath.Join(root, card.Name()), card)
+				if blank {
+					// Never formatted, so it holds no save. Left out, it's
+					// a card the server's copy can be pulled onto.
+					continue
+				}
 				out = append(out, LocalSave{
 					Game:    "ps2:" + id,
-					Title:   cardTitle(filepath.Join(root, card.Name()), card),
+					Title:   title,
 					Profile: pcsx2DefaultProfile,
 					Save:    ps2CardFile(root, id, []string{manifest.AreaAccount + "/" + card.Name()}),
 				})
@@ -180,22 +187,24 @@ func (p *PCSX2) Saves() ([]LocalSave, error) {
 	return out, nil
 }
 
-// cardTitle names a single-file card by the games saved on it, as in
-// "Mcd001 · SHADOW OF THE COLOSSUS, Persona 4 and 2 more". A card that is
-// empty or can't be read is "Memory card Mcd001".
-func cardTitle(path string, card fs.DirEntry) string {
+// readCard reads a single-file card. Its title names the games saved on
+// it, as in "Mcd001 · SHADOW OF THE COLOSSUS, Persona 4 and 2 more"; a card
+// that is empty or can't be read is "Memory card Mcd001". blank is true for
+// a card never formatted (every byte 0xFF, as emulators make new ones),
+// which holds no save.
+func readCard(path string, card fs.DirEntry) (title string, blank bool) {
 	stem := strings.TrimSuffix(card.Name(), filepath.Ext(card.Name()))
 	plain := "Memory card " + stem
 	if info, err := card.Info(); err != nil || info.Size() > 256<<20 {
-		return plain
+		return plain, false
 	}
 	b, err := vfs.ReadFile(path)
 	if err != nil {
-		return plain
+		return plain, false
 	}
 	saves, err := ps2mc.Read(b)
 	if err != nil {
-		return plain
+		return plain, len(b) > 0 && bytes.Count(b, []byte{0xFF}) == len(b)
 	}
 	var names []string
 	seen := map[string]bool{}
@@ -210,11 +219,11 @@ func cardTitle(path string, card fs.DirEntry) string {
 		}
 	}
 	if len(names) == 0 {
-		return plain
+		return plain, false
 	}
 	// Keep it short: the panel shows it in a table, and the server keeps
 	// 200 bytes.
-	title := stem + " · " + names[0]
+	title = stem + " · " + names[0]
 	shown := 1
 	for _, n := range names[1:] {
 		if shown == 3 || len(title)+len(n) > 120 {
@@ -226,7 +235,30 @@ func cardTitle(path string, card fs.DirEntry) string {
 	if more := len(names) - shown; more > 0 {
 		title += fmt.Sprintf(" and %d more", more)
 	}
-	return title
+	return title, false
+}
+
+// cardPlaceholder is a card on disk never formatted (Saves leaves it out).
+type cardPlaceholder struct {
+	*savefs.Files
+	root, id string
+}
+
+func (c cardPlaceholder) Empty() syncer.Save { return ps2CardFile(c.root, c.id, nil) }
+
+// blankCard finds the card file for id in root if it was never formatted.
+func blankCard(root, id string) (string, bool) {
+	cards, err := vfs.ReadDir(root)
+	if err != nil {
+		return "", false
+	}
+	for _, card := range cards {
+		if got, ok := ps2CardID(card.Name()); ok && got == id && card.Type().IsRegular() {
+			_, blank := readCard(filepath.Join(root, card.Name()), card)
+			return card.Name(), blank
+		}
+	}
+	return "", false
 }
 
 // SaveFor implements Emulator.
@@ -239,7 +271,11 @@ func (p *PCSX2) SaveFor(game, profile string) (syncer.Save, bool, error) {
 		return nil, false, nil
 	}
 	if strings.HasPrefix(serial, ps2CardPrefix) {
-		return ps2CardFile(p.memcardsDir(), serial, nil), true, nil
+		root := p.memcardsDir()
+		if name, ok := blankCard(root, serial); ok {
+			return cardPlaceholder{ps2CardFile(root, serial, []string{manifest.AreaAccount + "/" + name}), root, serial}, true, nil
+		}
+		return ps2CardFile(root, serial, nil), true, nil
 	}
 	if norm, valid := ps2GameSerial(serial); !valid || norm != serial {
 		return nil, false, nil

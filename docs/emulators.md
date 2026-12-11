@@ -195,6 +195,11 @@ Ridge's [card format notes](https://www.ps2savetools.com/ps2memcardformat.html)
 and is tested against a card made by mymcplus. A card it can't read is
 `Memory card Mcd001`.
 
+Emulators create cards unformatted, every byte `0xFF`, and the game
+formats one when it first saves. Such a card holds nothing, so it isn't
+synced or counted by Auto-detect: on a new device, the server's card is
+pulled over it instead of conflicting with it.
+
 NetherSX2 keeps its data in `Android/data/xyz.aethersx2.android/files`
 ([NetherSX2 FAQ](https://github.com/Trixarian/NetherSX2-patch)), which
 only root reaches on Android 11 and later. Builds patched to use

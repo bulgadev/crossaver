@@ -81,6 +81,7 @@ func (f *Files) Open(manifestPath string) (io.ReadCloser, error) {
 type stagedFile struct {
 	mp, dst, tmp string
 	backup       bool // dst existed and sits at dst+oldSuffix until commit ends
+	same         bool // dst already holds this file, so it's left alone
 }
 
 // Replace writes every file in m under Root atomically via staged temp files,
@@ -105,7 +106,7 @@ func (f *Files) Replace(m manifest.Manifest, fetch Fetcher) error {
 		if err := caseClash(f.Root, dst); err != nil {
 			return err
 		}
-		plan[i] = stagedFile{mp: e.Path, dst: dst, tmp: dst + newSuffix}
+		plan[i] = stagedFile{mp: e.Path, dst: dst, tmp: dst + newSuffix, same: holds(dst, e)}
 	}
 	defer func() {
 		for _, s := range plan {
@@ -117,6 +118,9 @@ func (f *Files) Replace(m manifest.Manifest, fetch Fetcher) error {
 	// stay untouched.
 	for i, e := range entries {
 		s := plan[i]
+		if s.same {
+			continue
+		}
 		if err := vfs.MkdirAll(filepath.Dir(s.dst)); err != nil {
 			return err
 		}
@@ -170,6 +174,9 @@ func (f *Files) Replace(m manifest.Manifest, fetch Fetcher) error {
 func commit(plan []stagedFile) error {
 	for i := range plan {
 		s := &plan[i]
+		if s.same {
+			continue
+		}
 		old := s.dst + oldSuffix
 		err := rename(s.dst, old)
 		s.backup = err == nil
@@ -188,6 +195,9 @@ func commit(plan []stagedFile) error {
 func undo(done []stagedFile) {
 	for i := len(done) - 1; i >= 0; i-- {
 		s := done[i]
+		if s.same {
+			continue
+		}
 		if s.backup {
 			rename(s.dst+oldSuffix, s.dst)
 		} else {
@@ -255,6 +265,17 @@ func caseClash(root, dst string) error {
 		dir = next
 	}
 	return nil
+}
+
+// holds reports whether p is already the file e describes, so a pull
+// needn't download or rewrite it.
+func holds(p string, e manifest.Entry) bool {
+	st, err := vfs.Stat(p)
+	if err != nil || st.IsDir() || st.Size() != e.Size {
+		return false
+	}
+	sum, _, err := hashFile(p)
+	return err == nil && sum == e.SHA256
 }
 
 func sameAsAny(p string, plan []stagedFile) bool {

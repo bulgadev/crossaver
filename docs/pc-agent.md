@@ -144,7 +144,13 @@ For each emulator:
 3. Sync every save on disk whose profile is bound.
 4. For each bound profile, ask the server for the player's lines
    (`GET /api/v1/lines`) and pull games that exist on the server but not
-   on this emulator, at the folder the emulator would use.
+   on this emulator, at the folder the emulator would use. A placeholder
+   the layout finds there, such as a PS2 memory card never formatted, is
+   left as it is if it's exactly the server's copy, and otherwise
+   replaced by it.
+
+A pull leaves alone any file that already matches the server's copy, so
+it isn't downloaded or rewritten.
 
 An error in one emulator is logged and doesn't stop the others.
 
