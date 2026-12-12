@@ -98,10 +98,10 @@ jobs:
           go install golang.org/x/mobile/cmd/gomobile@latest
           go install golang.org/x/mobile/cmd/gobind@latest
           gomobile init
+      # ANDROID_HOME is set in the runner's shell, not in the env context,
+      # so the NDK path has to be built here.
       - name: Build Android APK
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-        run: ./android/build-apk.sh "$GITHUB_REF_NAME" dist
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" ./android/build-apk.sh "$GITHUB_REF_NAME" dist
       - uses: actions/upload-artifact@v4
         with:
           name: android
