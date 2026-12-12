@@ -12,8 +12,13 @@ What isn't done yet. What is done is described in the other pages.
   pixel-level screen instead of the text console.
 - **Wii U: first hardware test**, and HTTPS once the plugin has a source
   of randomness ([wiiu-plugin.md](wiiu-plugin.md#https)).
-- **Later:** a Switch sysmodule that syncs when a game exits, and an
-  Android app for Eden and other emulators on phones.
+- **Later:** a Switch sysmodule that syncs when a game exits.
+
+## Android
+
+- A first release with the APK on the downloads page.
+- More real-world mileage on phones and handhelds
+  ([android-app.md](android-app.md)).
 
 ## Hosted service
 

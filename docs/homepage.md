@@ -113,13 +113,8 @@ screenshot, made the same way from a small HTML file.
 ## Writing
 
 The homepage is the first thing most people read about crossaver, so it
-follows [design.md](design.md#writing) and these rules too. They come
-from what makes text read as machine-written: Wikipedia's
-[Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing),
-the measured word excess in Kobak et al.
-([arXiv 2406.07016](https://arxiv.org/abs/2406.07016)) and Juzek and Ward
-([arXiv 2412.11385](https://arxiv.org/abs/2412.11385)), and the
-catalogue at [tropes.fyi](https://tropes.fyi/directory).
+follows [design.md](design.md#writing) and these rules too. They keep
+it plain and specific.
 
 - Say what happens, with names. "Keep going in Eden on your PC" says
   more than any adjective.

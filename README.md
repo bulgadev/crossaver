@@ -5,19 +5,21 @@ the Switch again. crossaver keeps one save history per game and per
 player, across real consoles and their emulators, on a server you run
 yourself.
 
-It works with the Nintendo Switch and Wii U, their emulators Eden (and
-the other yuzu forks), Ryujinx and Cemu, and RetroArch
-(through its built-in WebDAV Cloud Sync by default, or optionally through
-the PC agent).
+It works with the Nintendo Switch and Wii U and their emulators Eden (and
+the other yuzu forks), Ryujinx and Cemu. It also syncs Dolphin, PPSSPP,
+Azahar, PCSX2 and NetherSX2, Mupen64Plus FZ, and RetroArch (through its
+built-in WebDAV Cloud Sync by default, or through the PC agent). The PC
+agent covers emulators on a computer, and the Android app covers phones
+and handhelds.
 
 ![A game in the crossaver panel: the Switch and the Steam Deck both
 played since the last sync, so it asks which save to keep](docs/images/conflict.png)
 
 ```
-   Switch app ──┐
- Wii U plugin ──┼──▶  crossaver-server  ◀──  PC agent (Eden, Ryujinx, Cemu)
-                │     history, conflicts,
-                │     web panel
+   Switch app ──┐                         ┌── PC agent (Eden, Ryujinx, Cemu)
+ Wii U plugin ──┴─▶  crossaver-server  ◀──┤
+                     history, conflicts,  └── Android app
+                     web panel
 ```
 
 ## What it does
@@ -39,14 +41,16 @@ played since the last sync, so it asks which save to keep](docs/images/conflict.
   conflicts from your phone.
 - **Stays out of the way.** The PC agent syncs when you close an emulator.
   The Wii U plugin syncs each time the Wii U Menu comes up. On the Switch,
-  open the app and press A.
+  open the app and press A. On Android, tap the Sync saves tile in Quick
+  Settings.
 
 ## Status
 
 | Piece | State |
 |---|---|
 | Server and web panel | Works. Tested. |
-| PC agent: Eden, Citron, Sudachi, yuzu, Ryujinx, Cemu, RetroArch (opt-in) | Works on synthetic installs in tests. Needs more real-world mileage. |
+| PC agent: Eden, Citron, Sudachi, yuzu, Ryujinx, Cemu, Dolphin, PPSSPP, Azahar, PCSX2, RetroArch (opt-in) | Works on synthetic installs in tests. Needs more real-world mileage. |
+| Android app: the same emulators on phones, plus NetherSX2 and Mupen64Plus FZ | Works. Needs more real-world mileage. |
 | RetroArch Cloud Sync (WebDAV) | Works. Tested. Default way to sync RetroArch across PC, phones and handhelds. |
 | Desktop tray app | Tested on Linux. The Windows and macOS builds haven't been run yet. |
 | Switch app | Builds. First hardware test pending. |
@@ -59,26 +63,31 @@ point an untested piece at them.
 
 There will be a public server at
 [crossaver.bulgaaw.com](https://crossaver.bulgaaw.com). Sign-ups aren't
-open yet, so for now run your own. The downloads are at
-[crossaver.bulgaaw.com/download](https://crossaver.bulgaaw.com/download),
-and the server is an image.
+open yet, so for now run your own. The apps are at
+[crossaver.bulgaaw.com/download](https://crossaver.bulgaaw.com/download).
 
 **Server**, on any machine your devices can reach:
 
 ```sh
-docker run -d --name crossaver -p 8420:8420 -v crossaver-data:/data ghcr.io/bulgadev/crossaver-server
+git clone https://github.com/bulgadev/crossaver
+docker build -t crossaver-server crossaver
+docker run -d --name crossaver -p 8420:8420 -v crossaver-data:/data crossaver-server
 docker logs crossaver        # prints a setup link
 ```
+
+From the first release on, the image is also at
+`ghcr.io/bulgadev/crossaver-server`, so you can skip the build.
 
 Open the setup link from the log to create your account. To sign in
 later without setting up email, run
 `docker exec crossaver /crossaver-server login-link`. Email and the other
 settings are in [docs/server.md](docs/server.md).
 
-**PC**, next to your emulators: install the Windows setup, the macOS
-`.dmg` or the Linux `.deb` (or tarball), and start crossaver. It opens
-the panel's link page at crossaver.bulgaaw.com: approve, and it syncs
-from then on, starting when you log in. To use your own server, choose
+**PC**, next to your emulators: install the Windows setup or the Linux
+`.deb` (or tarball), and start crossaver. The macOS `.dmg` comes with
+the first release. crossaver opens the panel's link page at
+crossaver.bulgaaw.com. Approve it, and it syncs from then on, starting
+when you log in. To use your own server, choose
 **Use your own server…** in its tray menu before linking. Then, on
 the panel's Devices page, choose which player each emulator profile
 belongs to. On a machine without a desktop, use `crossaver pair [server]`
@@ -105,6 +114,11 @@ type your own server's address. Then approve the code at `<server>/link`. See
 `{"server": "http://<server>:8420"}` in `sd:/wiiu/crossaver/config.json`.
 The plugin only speaks plain HTTP for now, so use it with a server on
 your home network. See [docs/wiiu-plugin.md](docs/wiiu-plugin.md).
+
+**Android.** Install `crossaver.apk` (it comes with the first release,
+or build it with `make android`) and tap **Link device**. Approve the
+code in the browser tab it opens, then add your emulators in the
+**Emulators** tab. See [docs/android-app.md](docs/android-app.md).
 
 ## How it works
 
@@ -135,6 +149,7 @@ make server      # bin/crossaver-server
 make agent       # bin/crossaver
 make switch      # console/switch/crossaver.nro; needs Docker
 make wiiu        # console/wiiu/crossaver.wps; needs Docker
+make android     # android/crossaver.apk; needs Docker
 docker build -t crossaver-server .
 ```
 
