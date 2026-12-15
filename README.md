@@ -2,8 +2,8 @@
 
 Play a game on your Switch, keep going in Eden on your PC, finish it on
 the Switch again. crossaver keeps one save history per game and per
-player, across real consoles and their emulators, on a server you run
-yourself.
+player, across real consoles and their emulators, on the public server
+or one you run yourself.
 
 It works with the Nintendo Switch and Wii U and their emulators Eden (and
 the other yuzu forks), Ryujinx and Cemu. It also syncs Dolphin, PPSSPP,
@@ -61,12 +61,12 @@ point an untested piece at them.
 
 ## Quick start
 
-There will be a public server at
-[crossaver.bulgaaw.com](https://crossaver.bulgaaw.com). Sign-ups aren't
-open yet, so for now run your own. The apps are at
+Sign up on the public server at
+[crossaver.bulgaaw.com](https://crossaver.bulgaaw.com), or run your own
+below. The apps are at
 [crossaver.bulgaaw.com/download](https://crossaver.bulgaaw.com/download).
 
-**Server**, on any machine your devices can reach:
+**Server** (if self-hosting), on any machine your devices can reach:
 
 ```sh
 git clone https://github.com/bulgadev/crossaver
